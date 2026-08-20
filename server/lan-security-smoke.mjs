@@ -237,6 +237,14 @@ try {
   }, new Error('simulated stream race'), { log: () => {} })
   assert(boundaryResult === 'destroyed' && boundaryDestroyed && !boundaryWriteHeadCalled, 'Boundary HTTP tentou reenviar headers após falha de pipeline.')
 
+  let disconnectLogged = false
+  const disconnectedError = Object.assign(new Error('Premature close'), { code: 'ERR_STREAM_PREMATURE_CLOSE' })
+  const disconnectResult = respondToHttpFailure({
+    writableEnded: false,
+    destroyed: true,
+  }, disconnectedError, { log: () => { disconnectLogged = true } })
+  assert(disconnectResult === 'closed' && !disconnectLogged, 'Cancelamento normal do cliente foi registrado como erro interno.')
+
   // The canonical online frontend works without duplicating PUBLIC_APP_URL in
   // ALLOWED_ORIGINS; unrelated and wildcard origins remain denied.
   const priorPublicUrl = process.env.PUBLIC_APP_URL

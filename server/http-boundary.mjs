@@ -15,14 +15,18 @@ export class HttpError extends Error {
 export function respondToHttpFailure(response, error, { mode = 'SERVER', log = console.error } = {}) {
   const status = error instanceof HttpError ? error.status : 500
   const message = error instanceof HttpError ? error.message : 'Erro interno.'
+  const clientDisconnected = error?.code === 'ERR_STREAM_PREMATURE_CLOSE' || error?.code === 'ECONNRESET'
+
+  if (response.writableEnded || response.destroyed || clientDisconnected) {
+    if (!response.writableEnded && !response.destroyed) response.destroy()
+    return 'closed'
+  }
 
   if (status >= 500) {
     try {
       log(`[${mode}] Falha HTTP:`, error?.message || 'Erro interno.')
     } catch {}
   }
-
-  if (response.writableEnded || response.destroyed) return 'closed'
 
   // A createReadStream/pipeline failure may arrive after content headers were
   // sent. The only safe response at that point is to terminate the stream.
