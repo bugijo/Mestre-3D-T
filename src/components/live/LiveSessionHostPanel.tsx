@@ -5,7 +5,7 @@ import { useOptionalLiveSession } from '@/realtime/LiveSessionContext'
 import { createSessionProjection } from '@/realtime/projection'
 import { cn } from '@/lib/cn'
 import { safeClipboard } from '@/lib/clipboard'
-import { apiBaseUrl } from '@/config/env'
+import { apiBaseUrl, apiUrl, usesRemoteApi } from '@/config/env'
 
 const SYNC_DEBOUNCE_MS = 500
 
@@ -31,7 +31,7 @@ export function LiveSessionHostPanel() {
   const characters = projection.characters.filter((character) => character.type === 'PLAYER' || character.type === 'COMPANION')
 
   useEffect(() => {
-    fetch('/api/lan-info')
+    fetch(apiUrl('/api/lan-info'))
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('LAN indisponível')))
       .then((value: LanInfo) => setLanInfo(value))
       .catch(() => setLanInfo(null))
@@ -102,7 +102,7 @@ export function LiveSessionHostPanel() {
 
   if (!live) return null
 
-  const baseAddress = live.isAuthenticated
+  const baseAddress = live.isAuthenticated || usesRemoteApi()
     ? apiBaseUrl()
     : (lanInfo?.addresses[0] || window.location.origin)
   const joinUrl = live.code ? `${baseAddress}/join/${live.code}` : null
@@ -208,7 +208,7 @@ export function LiveSessionHostPanel() {
       {live.code && joinUrl ? (
         <div className="mt-5 grid gap-5 lg:grid-cols-[180px_1fr]">
           <div className="rounded-2xl bg-[#eee8df] p-3">
-            <img src={`/api/qr?text=${encodeURIComponent(joinUrl)}`} alt={`QR Code para entrar na sessão ${live.code}`} className="aspect-square w-full" />
+            <img src={`${apiUrl('/api/qr')}?text=${encodeURIComponent(joinUrl)}`} alt={`QR Code para entrar na sessão ${live.code}`} className="aspect-square w-full" />
           </div>
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
