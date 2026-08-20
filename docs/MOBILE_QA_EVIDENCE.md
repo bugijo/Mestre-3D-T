@@ -1,225 +1,144 @@
-# MOBILE_QA_EVIDENCE — RPG Alpha
+# Mobile QA — evidências reproduzíveis
 
-**Data/hora da execução Firebase Robo Test:** 2026-08-15 08:53–09:07 UTC (≈14 min)
+Este documento registra somente evidências observadas na validação local atual. Resultados históricos de Firebase, dispositivos físicos, backend público ou iOS não são usados como prova deste lote.
 
-**App Testing Agent executado posteriormente** via Firebase CLI 15.27.0 (múltiplas execuções)
+## Evidências executadas
 
----
+| Comando/verificação | Resultado observado |
+|---|---|
+| `npm run typecheck` | PASS |
+| `npm test -- src/config/env.test.ts` | PASS — 1 arquivo, 3 testes |
+| `npm run test:lan` | PASS — aprovação, projeção privada, palco, deduplicação, autorização, concorrência, encerramento e reconexão |
+| `npm run test:playwright` | PASS final — 10/10 |
+| Build web fresco do `webServer` Playwright | PASS |
+| Build Vite web isolado | PASS — manifest e service worker presentes |
+| Build Vite `mobile` isolado | PASS — manifest PWA, registro e service worker ausentes |
+| `JAVA_HOME=<JDK_21> ./android/gradlew -p android testDebugUnitTest lintDebug --no-daemon` | PASS — unitários e lint |
+| `JAVA_HOME=<JDK_21> ./android/gradlew -p android :app:assembleDebugAndroidTest --no-daemon` | PASS — APK de teste instrumentado compilado |
+| Parse local de `.github/workflows/test.yml` e `.github/workflows/android-qa.yml` | PASS — YAML válido |
+| `git diff --check` | PASS |
 
-## Firebase Test Lab — Matrix Real (Robo Test)
+Nenhum valor de arquivo de ambiente, token, senha ou credencial foi impresso para produzir estas evidências.
 
-| Item | Valor |
-|------|-------|
-| **Matrix ID** | `7715631608080826959` |
-| **Projeto Firebase** | `rpg-alpha-qa` (Spark / gratuito) |
-| **Test type** | Robo Test (crawl automatizado) |
-| **APK testado** | `dist-mobile/RPG-Alpha-debug.apk` (4.6 MB, package `com.bugijo.rpgalpha`, v1.0/1) |
-| **Bucket resultados** | `gs://test-lab-17dxtvawpd236-yd2hh1m4a2w8c/2026-08-15_08:53:27.612330_vjZi/` |
-| **Console** | https://console.firebase.google.com/project/rpg-alpha-qa/testlab/histories/bh.8990f3574fc5349c/matrices/7715631608080826959 |
+## Evidência da resolução de URL mobile
 
----
+Arquivo de teste: `src/config/env.test.ts`.
 
-## Dispositivos e Outcomes (Robo Test)
+Casos aprovados:
 
-| Dispositivo (model_id) | Formato | Android API | Locale | Orientação | Outcome | Observação |
-|------------------------|---------|-------------|--------|------------|---------|------------|
-| `SmallPhone.arm` | Virtual | 28 (Android 9) | pt_BR | portrait | **PASSED** | Apenas launch + wait (ver abaixo) |
-| `MediumPhone.arm` | Virtual | 30 (Android 11) | pt_BR | portrait | **PASSED** | Crawl extenso (~115 screenshots) |
-| `MediumPhone.arm` | Virtual | 34 (Android 14) | pt_BR | portrait | **PASSED** | Crawl extenso (~115 screenshots) |
+1. Com origem `capacitor://localhost` e API configurada, `apiBaseUrl()` seleciona o backend configurado.
+2. `apiUrl('/api/qr')` produz uma URL absoluta apontando para essa API.
+3. Sem API explícita no navegador LAN, a origem HTTP atual é preservada.
+4. Barras finais são normalizadas sem corromper o esquema nativo.
 
----
+O componente `src/components/live/LiveSessionHostPanel.tsx` consome o mesmo helper em `/api/lan-info`, `/api/qr` e na base do link de entrada.
 
-## Crashes e ANRs (Robo Test)
+Limite: não houve escaneamento de QR, abertura do link por segundo aparelho ou chamada a backend público.
 
-| Dispositivo | Crashes | ANRs | Detalhes |
-|-------------|---------|------|----------|
-| SmallPhone.arm (API 28) | 0 | 0 | `actions.json`: apenas 2 eventos (launch + wait) |
-| MediumPhone.arm (API 30) | 0 | 0 | `actions.json`: 63 eventos, todos `executionResult: SUCCESS` |
-| MediumPhone.arm (API 34) | 0 | 0 | `actions.json`: 52 eventos, todos `executionResult: SUCCESS` |
+## Evidência Playwright
 
-**Total crashes:** 0  
-**Total ANRs:** 0
+Configuração: `playwright.config.ts`.
 
----
+| Projeto | Perfil | Testes | Resultado |
+|---|---|---:|---|
+| `chromium-desktop` | Desktop Chrome | 5 | PASS |
+| `chromium-mobile` | Pixel 5 emulado pelo Chromium | 5 | PASS |
+| **Total** | — | **10** | **PASS** |
 
-## Artefatos Baixados Localmente (Robo Test)
+Casos em `tests/security.spec.ts`:
 
-**Diretório base:** `/media/giovanni/HD/Projetos/RPG/test-results/firebase-testlab/results/`
+| Caso | Assertiva principal |
+|---|---|
+| Headers de segurança | Valores concretos de CSP, `nosniff`, referrer e permissões |
+| Storage local | Chaves/tokens sensíveis conhecidos não estão presentes; valores não são registrados em log |
+| QR arbitrário | Resposta 2xx, `image/png`, `no-store` e assinatura PNG correta |
+| WebSocket | Evento `open` real em `/ws`, com timeout explícito |
+| Sessão inexistente | Código de oito caracteres válido no protocolo é rejeitado como sessão não encontrada |
 
-```
-results/
-├── SmallPhone.arm-28-pt_BR-portrait/
-│   ├── actions.json          (2 eventos: launch + wait)
-│   ├── artifacts/            (0 screenshots funcionais)
-│   ├── crawlscript.json
-│   ├── logcat                (2.2 MB)
-│   ├── robo_results.pb       (61 KB)
-│   └── video.mp4             (876 KB)
-├── MediumPhone.arm-30-pt_BR-portrait/
-│   ├── actions.json          (63 eventos)
-│   ├── artifacts/            (~110 screenshots PNG)
-│   ├── crawlscript.json
-│   ├── logcat
-│   ├── robo_results.pb
-│   └── video.mp4             (40 MB)
-└── MediumPhone.arm-34-pt_BR-portrait/
-    ├── actions.json          (52 eventos)
-    ├── artifacts/            (~110 screenshots PNG)
-    ├── crawlscript.json
-    ├── logcat
-    ├── robo_results.pb
-    └── video.mp4             (33 MB)
-```
+A primeira tentativa usou um código inválido no próprio formato e terminou em 8/10. O caso foi corrigido para distinguir validação sintática de sessão inexistente; a execução final terminou em 10/10.
 
-**Totais:**
-- Screenshots (PNG): **204** (todas em `artifacts/`)
-- Vídeos (MP4): **3** (~74 MB total)
-- Logs: **3 logcats** + **3 robo_results.pb** + **3 crawlscript.json**
+O `webServer` executa `npm run build && npm run serve:lan`, com `reuseExistingServer: false`, garantindo build fresco para a suíte.
 
----
+## Evidência PWA/Capacitor
 
-## Análise por Dispositivo (Robo Test)
+Fontes: `index.html` e `vite.config.ts`.
 
-### MediumPhone.arm API 30 — **PASS FUNCIONAL COMPLETO**
-- 63 eventos de UI registrados
-- Navegação por múltiplas telas (menu, personagens, campanhas, Dev, jogar, história, etc.)
-- Interações: taps, swipes, digitação de texto, navegação por WebView
-- Zero crashes, zero ANRs
+### Build web
 
-### MediumPhone.arm API 34 — **PASS FUNCIONAL COMPLETO**
-- 52 eventos de UI registrados
-- Crawl similar ao API 30
-- Zero crashes, zero ANRs
+Artefatos observados:
 
-### SmallPhone.arm API 28 — **INFRAESTRUCTURE PASS / FUNCIONAL INCONCLUSIVO**
-- `actions.json` contém apenas 2 eventos:
-  1. `launch` (app iniciou)
-  2. `wait` (10 segundos de espera, sem ações de crawl)
-- **Sem screenshots funcionais** (apenas launch frame)
-- **Sem exploração de UI** — Robo não crawleou além da tela inicial
-- Video de 876 KB mostra apenas tela inicial estática
-- **Conclusão honesta:** App instala e abre sem crash/ANR (infraestrutura OK), mas exploração funcional não ocorreu neste dispositivo/API
+- `manifest.webmanifest` com `lang: pt-BR`;
+- ícones `192x192`, `512x512` e `512x512 maskable`;
+- `registerSW.js`;
+- `sw.js` e arquivo Workbox.
 
----
+### Build mobile
 
-## App Testing Agent (AI-guided / Gemini) — **EXECUTADO VIA FIREBASE CLI**
+No output gerado com `mode=mobile` não foram encontrados:
 
-### Verificação realizada:
-- `firebase apptesting:execute` **DISPONÍVEL** no Firebase CLI 15.27.0
-- Não requer `gcloud` — usa o CLI `firebase` diretamente
-- Tier Spark (gratuito) permite execução
+- `manifest.webmanifest`;
+- `registerSW.js`;
+- `sw.js`;
+- artefato Workbox.
 
-### Execuções realizadas (múltiplas):
+Isso comprova a diferença entre os bundles gerados. Não comprova instalação PWA, atualização offline ou comportamento dentro de um WebView físico.
 
-| Execução | Cenário testado | Resultado |
-|----------|-----------------|-----------|
-| 1 | Launch app + verify main dashboard | ✅ PASS |
-| 2 | Dashboard Mestre + "PREPARAR AGORA" | ✅ PASS |
-| 3 | Seleção "O Caso de Santa Aurora" | ✅ PASS |
-| 4 | Sessão local ativa + "Abrir mesa na rede" | ✅ PASS |
-| 5 | Fluxo ONLINE completo (login → auth → host:ready → código 8 chars) | 🟡 INCONCLUSIVO — FAILED_AI_STEP |
+Os PNGs do repositório foram inspecionados localmente:
 
-### Detalhes do FAILED_AI_STEP:
-- O agente de IA (Gemini) iniciou o fluxo online corretamente
-- Durante a navegação guiada (preenchimento de login, cliques em botões), um step falhou com `FAILED_AI_STEP`
-- **Não indica falha do backend/app** — o backend WebSocket (`wss://rpg-alpha.onrender.com/ws`) já foi validado independentemente com 22/22 passos (1M+4J) e 28/28 (1M+3J harness LAN)
-- O FAILED_AI_STEP reflete limitação do agente de IA em completar a navegação guiada E2E (ex.: timeout de step, elemento não localizado, fluxo não linear)
+| Arquivo | Dimensão/formato |
+|---|---|
+| `public/dossier-mark-192.png` | PNG RGB 192×192 |
+| `public/dossier-mark-512.png` | PNG RGB 512×512 |
+| `public/dossier-mark-maskable-512.png` | PNG RGB 512×512 |
 
-### Conclusão:
-- App Testing Agent **está disponível via Firebase CLI** (não apenas Console)
-- Execuções parciais bem-sucedidas até o botão "Abrir mesa na rede"
-- Fluxo ONLINE completo E2E com IA **inconclusivo**
-- Backend online continua **PASS** via harness separado
-- **Não serão executados mais App Testing Agent neste ciclo**
+## Evidência Android
 
----
+### Unidade e lint
 
-## Testes de Integração (Harness LAN)
+O comando conjunto `testDebugUnitTest lintDebug` terminou com `BUILD SUCCESSFUL`.
 
-### ONLINE — Mesa Virtual (documentado anteriormente)
-- **Data:** 2026-08-12
-- **Cenário:** 1 Mestre + 4 Jogadores (Lia, Caio, Tainá, Marco)
-- **URL:** https://rpg-alpha.onrender.com
-- **Resultado:** **PASS** — 22/22 passos validados
-  - Sessão criada, 4 jogadores conectam, aprovação, cena, NPC, segredo (isolado), combate, dado, recompensa, reconexão Player 3, concorrência 4 dados, encerramento
+- `AppConfigurationTest` usa o package correto e valida o `BuildConfig` do alpha instalável.
+- `lintDebug` não reportou novo problema no módulo da aplicação.
+- O Capacitor mantém seu próprio baseline no pacote de dependência; isso não foi alterado.
 
-### HARNESS LAN AUTOMATIZADO (executado agora)
-- **Script:** `server/playtest-e2e.mjs`
-- **Data:** 2026-08-15
-- **Cenário:** 1 Mestre + 3 Jogadores (Lia, Caio, Tainá)
-- **Resultado:** **PASS** — 25 passos / 28 verificações, **0 falhas**
-  - Sessão, código/QR, join, aprovação, isolamento de projeção, recursos (PV/PE/SAN), Palco (cena/NPC/mapa/segredo/combate/reward), dados (público/privado), persistência, encerramento
+### Teste instrumentado
 
----
+`AppContextInstrumentedTest` foi compilado e empacotado com sucesso por `:app:assembleDebugAndroidTest`. Ele valida que o contexto alvo usa `com.bugijo.rpgalpha`.
 
-## iOS Simulator (confirmado anteriormente)
+**Não houve execução em emulador ou aparelho.** Compilar o APK de teste não demonstra que o teste passou em runtime.
 
-| Item | Status |
-|------|--------|
-| Build Simulator (GitHub Actions macos-15) | ✅ PASS |
-| Instalação no Simulator | ✅ PASS |
-| Launch no Simulator | ✅ PASS |
-| Screenshot automatizado | ✅ PASS |
-| Workflow | `ios-alpha-check.yml` |
+### Falha do agregador
 
----
+O comando agregado `assembleDebugAndroidTest`, aplicado a todos os subprojetos, falhou em `:capacitor-cordova-android-plugins:checkDebugAndroidTestDuplicateClasses` por versões Kotlin conflitantes:
 
-## Cota Firebase Spark (Gratuita) — Consumo Real
+- `kotlin-stdlib` 1.8.22;
+- `kotlin-stdlib-jdk7` 1.6.21;
+- `kotlin-stdlib-jdk8` 1.6.21.
 
-| Etapa | Dispositivos | Tempo | Tipo |
-|-------|--------------|-------|------|
-| Robo Test (2026-08-15) | 3 | ~14 min | Virtual |
-| App Testing Agent (múltiplas execuções posteriores) | N/A | N/A | AI-guided |
+A tarefa qualificada da aplicação passou. O conflito permanece como dívida de build para quem precisar montar testes instrumentados de todos os subprojetos.
 
-**Billing não foi ativado durante o ciclo.** Projeto permanece no tier Spark.
-**Não há contagem de "quota restante" medida** — as execuções de App Testing Agent não consomem a mesma cota de device-minutos do Robo Test.
+## CI: configuração versus execução
 
----
+Foi comprovado apenas que os workflows são YAML válido e contêm os gates previstos.
 
-## Classificação de Severidade
+- CI web: typecheck, cobertura, build e LAN.
+- CI Android: build mobile, sync, unitários, lint e APK.
+- Firebase: condicionado a disparo manual e segredo configurado.
 
-| Nível | Qtde | Detalhes |
-|-------|------|----------|
-| **BLOCKER** | 0 | — |
-| **CRITICAL** | 0 | — |
-| **HIGH** | 0 | — |
-| **MEDIUM** | 0 | — |
-| **LOW** | 1 | SmallPhone API 28 não crawleou funcionalmente (apenas launch) |
+**Os workflows não foram executados nesta validação.** Não há evidência nova de GitHub Actions, Firebase ou Test Lab registrada aqui.
 
----
+## Não executado
 
-## Commit Final
+- instalação/launch do APK em Android físico;
+- execução de `androidTest` em emulador ou aparelho;
+- Firebase Test Lab, Robo Test ou App Testing Agent;
+- fluxo LAN entre aparelhos reais;
+- integração com backend online real;
+- autenticação online real;
+- iOS Simulator;
+- iPhone/iPad físico;
+- instalação/atualização offline da PWA;
+- Firefox ou WebKit;
+- suíte Vitest completa/cobertura após integração de todos os lotes.
 
-**Branch:** `mobile-alpha`  
-**Arquivos versionados (documentação):**
-- `docs/MOBILE_QA_EVIDENCE.md` (este arquivo)
-- `docs/MOBILE_QA_FINAL.md` (atualizado com resultados reais)
-- `docs/ANDROID_CLOUD_QA.md` (atualizado com resultados reais)
-
-**NÃO versionados (conforme política):**
-- Vídeos (`*.mp4` — ~74 MB)
-- Screenshots em massa (204 PNGs)
-- Logcats brutos
-- APK duplicado
-- Credenciais/tokens
-
----
-
-## Resumo Final (formato solicitado)
-
-```
-Android build: PASS (GitHub Actions)
-Firebase matrix: 7715631608080826959 — 3 devices, ~14 min (Robo Test)
-Medium API30: PASS (crawl extenso, 63 eventos, 0 crash/ANR)
-Medium API34: PASS (crawl extenso, 52 eventos, 0 crash/ANR)
-Small API28: INFRA PASS / FUNCIONAL INCONCLUSIVO (apenas launch + wait)
-App Testing Agent: DISPONÍVEL via firebase CLI (15.27.0) — execuções parciais PASS até "Abrir mesa na rede"; fluxo ONLINE completo INCONCLUSIVO (FAILED_AI_STEP)
-1M+4J online: PASS (2026-08-12, 22/22 passos)
-1M+3J harness: PASS (2026-08-15, 28/28 verificações)
-iOS Simulator: PASS (build/install/launch/screenshot)
-BLOCKER: 0
-CRITICAL: 0
-HIGH: 0
-Custo: R$0
-Commit final: mobile-alpha (docs only)
-```
+Esses itens devem permanecer como `PENDENTE / NÃO EXECUTADO` até existirem logs ou artefatos verificáveis de uma nova execução.
