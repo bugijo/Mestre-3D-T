@@ -61,10 +61,13 @@ export function SessionChat({ sessionKey, className }: { sessionKey: string, cla
   }
 
   return (
-    <div className={cn('flex flex-col bg-white/5 border border-white/10 rounded-xl overflow-hidden', className)} aria-label="Chat da Sessão">
+    <div className={cn('flex flex-col bg-white/5 border border-white/10 rounded-xl overflow-hidden', className)} aria-label="Chat local do navegador">
       <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
-        <div className="flex items-center gap-2 text-xs text-text-muted">
-          <MessageSquare size={14} /> Chat em tempo real
+        <div>
+          <div className="flex items-center gap-2 text-xs text-text-muted">
+            <MessageSquare size={14} /> Chat local do navegador
+          </div>
+          <p className="mt-1 text-[10px] text-text-muted/80">Somente entre abas deste navegador; não é enviado aos celulares.</p>
         </div>
         <input
           type="text"
@@ -111,4 +114,3 @@ export function SessionChat({ sessionKey, className }: { sessionKey: string, cla
     </div>
   )
 }
-

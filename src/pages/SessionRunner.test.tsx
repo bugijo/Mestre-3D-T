@@ -34,6 +34,9 @@ const overview = {
   session: api.state.session,
 }
 
+const diceRollerRender = vi.fn()
+const liveFixture = { current: null as any }
+
 vi.mock('@/store/AppStore', () => ({
   useAppStore: () => api,
 }))
@@ -43,7 +46,22 @@ vi.mock('@/hooks/useSessionOverview', () => ({
 }))
 
 vi.mock('@/components/game/DiceRoller', () => ({
-  DiceRoller: () => <div>Dice Roller</div>,
+  DiceRoller: (props: any) => {
+    diceRollerRender(props)
+    return <div>Dice Roller</div>
+  },
+}))
+
+vi.mock('@/realtime/LiveSessionContext', () => ({
+  useOptionalLiveSession: () => liveFixture.current,
+}))
+
+vi.mock('@/components/live/LiveSessionHostPanel', () => ({
+  LiveSessionHostPanel: () => null,
+}))
+
+vi.mock('@/components/live/DirectorBar', () => ({
+  DirectorBar: () => null,
 }))
 
 vi.mock('@/components/game/CombatTracker', () => ({
@@ -104,6 +122,8 @@ describe('SessionRunner', () => {
   beforeEach(() => {
     cleanup()
     vi.clearAllMocks()
+    liveFixture.current = null
+    ;(window as any).notifyInGame = undefined
     setInactiveState()
   })
 
@@ -127,6 +147,51 @@ describe('SessionRunner', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Encerrar sessao/i }))
     expect(api.endSession).toHaveBeenCalled()
   }, 15000)
+
+  it('não encerra o estado local enquanto uma mesa ao vivo está reconectando', () => {
+    setActiveState()
+    const endLiveSession = vi.fn()
+    const notify = vi.fn()
+    liveFixture.current = {
+      code: 'LIVE1234',
+      connectionStatus: 'reconnecting',
+      endSession: endLiveSession,
+    }
+    ;(window as any).notifyInGame = notify
+
+    render(<SessionRunner />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Encerrar sess/i })[0])
+    const dialog = screen.getByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: /Encerrar sessao/i }))
+
+    expect(endLiveSession).not.toHaveBeenCalled()
+    expect(api.endSession).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/reconectando/i), 'error')
+  })
+
+  it('passa o ruleset Ordem ao rolador da campanha ativa', () => {
+    setActiveState()
+    overview.activeCampaign = {
+      ...api.state.campaigns[0],
+      system: 'Protocolo Paranormal',
+      rulesetId: 'ordem-compatible',
+    }
+
+    render(<SessionRunner />)
+
+    const props = diceRollerRender.mock.calls[diceRollerRender.mock.calls.length - 1]?.[0]
+    expect(props.ruleset?.id).toBe('ordem-compatible')
+  })
+
+  it('mantém o rolador legado sem ruleset em campanha 3D&T', () => {
+    setActiveState()
+
+    render(<SessionRunner />)
+
+    const props = diceRollerRender.mock.calls[diceRollerRender.mock.calls.length - 1]?.[0]
+    expect(props.ruleset).toBeNull()
+  })
 
   it('selecionar cena e iniciar combate possuem rotulos acessiveis', async () => {
     setActiveState()

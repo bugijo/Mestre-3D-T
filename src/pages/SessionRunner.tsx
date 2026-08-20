@@ -17,6 +17,8 @@ import { getCharacterMaxHp, getCharacterMaxMp } from '@/domain/models'
 import { LiveSessionHostPanel } from '@/components/live/LiveSessionHostPanel'
 import { DirectorBar } from '@/components/live/DirectorBar'
 import { useOptionalLiveSession } from '@/realtime/LiveSessionContext'
+import { getRuleset } from '@/rulesets/registry'
+import { getRulesetIdForCampaign } from '@/lib/campaignSystems'
 
 export function SessionRunner() {
   const { state, startSession, endSession, setActiveScene, startCombatFromScene, addNote, deleteNote, toggleNoteImportant } = useAppStore()
@@ -45,6 +47,10 @@ export function SessionRunner() {
 
   const activeSceneId = activeScene?.id ?? null
   const canStartCombat = !activeCombat && !!activeSceneId
+  const activeRulesetId = activeCampaign
+    ? activeCampaign.rulesetId ?? getRulesetIdForCampaign(activeCampaign.system)
+    : null
+  const diceRuleset = activeRulesetId === 'ordem-compatible' ? getRuleset(activeRulesetId) : null
 
   useEffect(() => {
     const startedAt = session.startedAt
@@ -438,7 +444,7 @@ export function SessionRunner() {
                   <div className="flex flex-wrap gap-2">
                     {recentRolls.slice(0, 6).map((roll) => (
                       <div key={roll.id} className="px-2 py-1 rounded bg-black/30 border border-white/10 text-xs text-white">
-                        {roll.label || `${roll.diceCount}d6`} - {roll.total}
+                        {roll.expression || roll.label || `${roll.diceCount}d6`} - {roll.total}
                       </div>
                     ))}
                   </div>
@@ -474,17 +480,18 @@ export function SessionRunner() {
         >
           <DiceRoller
             className="flex-shrink-0"
+            ruleset={diceRuleset}
             onRoll={(roll) => {
               setRecentRolls((previous) => [roll, ...previous].slice(0, 20))
               live?.sendEvent(
                 'dice',
-                { expression: roll.label || `${roll.diceCount}d6`, rolls: roll.results, total: roll.total, context: activeScene?.name || '' },
+                { expression: roll.expression || roll.label || `${roll.diceCount}d6`, rolls: roll.results, total: roll.total, context: activeScene?.name || '' },
                 { kind: 'all' },
               )
-              if (roll.diceCount > 1 && roll.results.every((result) => result === 6)) {
+              if (roll.outcome === 'critical' || (!roll.rulesetId && roll.diceCount > 1 && roll.results.every((result) => result === 6))) {
                 ;(window as any).notifyInGame?.('Critico!', 'success')
               }
-              if (roll.diceCount > 1 && roll.results.every((result) => result === 1)) {
+              if (roll.outcome === 'fumble' || (!roll.rulesetId && roll.diceCount > 1 && roll.results.every((result) => result === 1))) {
                 ;(window as any).notifyInGame?.('Falha critica!', 'error')
               }
             }}
@@ -577,6 +584,11 @@ export function SessionRunner() {
         confirmLabel="Encerrar sessao"
         onCancel={() => setConfirmEndSession(false)}
         onConfirm={() => {
+          if (live?.code && live.connectionStatus !== 'connected') {
+            setConfirmEndSession(false)
+            ;(window as any).notifyInGame?.('A mesa ao vivo está reconectando. Aguarde a conexão antes de encerrar a sessão.', 'error')
+            return
+          }
           live?.endSession()
           endSession()
           setConfirmEndSession(false)

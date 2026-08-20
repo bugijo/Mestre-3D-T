@@ -46,12 +46,10 @@ export function TableEventFeed({
         <div>
           <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.24em] text-white">
             <Megaphone size={14} className="text-secondary" />
-            Quadro da Mesa
+            Quadro local do navegador
           </h3>
           <p className="mt-1 text-xs text-text-muted">
-            {role === 'master'
-              ? 'Envie anúncios, dicas e alertas para todos.'
-              : 'Envie pedidos rápidos e acompanhe anúncios do mestre.'}
+            Compartilhado somente entre abas deste navegador; não é enviado aos celulares da mesa.
           </p>
         </div>
       </div>
@@ -86,7 +84,7 @@ export function TableEventFeed({
         <input
           type="text"
           aria-label="Mensagem da mesa"
-          placeholder={role === 'master' ? 'Publicar anúncio para a mesa...' : 'Enviar mensagem para o mestre...'}
+          placeholder={role === 'master' ? 'Publicar anúncio local...' : 'Enviar mensagem local...'}
           value={message}
           onChange={(event) => setMessage(event.target.value)}
           onKeyDown={(event) => {
@@ -123,7 +121,7 @@ export function TableEventFeed({
       <div className="max-h-72 space-y-3 overflow-y-auto pr-1 custom-scrollbar">
         {entries.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/10 bg-black/20 px-4 py-6 text-center text-sm text-text-muted">
-            Nenhum aviso compartilhado nesta sessão.
+            Nenhum aviso local nesta sessão.
           </div>
         ) : (
           entries.map((entry) => (
