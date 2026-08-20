@@ -1,202 +1,148 @@
-# V1 Audit — Estado Atual
+# Auditoria técnica final da V1
 
-> Gerado em: 2026-08-08
-> Branch: `v1-presencial`
-> Responsável: Líder técnico V1
+## Identificação
 
----
+- Base auditada: `origin/mobile-alpha`
+- Base SHA: `ee1c69cff9d97c7e80570659876cd53cfee5da9a`
+- Branch local: `sol/final-technical-audit`
+- Escopo: arquitetura, ruleset, realtime, segurança, privacidade, persistência, frontend, performance, Android, iOS compartilhado, PWA, testes e documentação
+- Custo: R$0; nenhum Firebase, serviço pago, billing ou deploy foi acionado
 
-## Resumo executivo
+Esta auditoria comparou documentação e código. Resultados históricos sem reprodução foram removidos ou marcados como não executados.
 
-O repositório `app/` contém **trabalho V1 substancial e bem estruturado** deixado pelo Codex.
-Não há necessidade de reescrever ou recomeçar. O código existente estabelece:
+## Conclusão executiva
 
-- Arquitetura multi-ruleset (types, registry, ordemCompatible)
-- Domínio V1 completo (v1.ts)
-- Realtime LAN funcional (WebSocket + provider React + servidor Node)
-- Páginas V1: LivePlayerPage, MasterStudio, StoryBoard
-- Componentes V1: DirectorBar, LiveSessionHostPanel
-- 30 testes existentes
-- CI/CD via GitHub Actions
+Os bloqueadores locais encontrados foram corrigidos e ganharam testes adversariais. O projeto pode avançar para um playtest físico controlado em LAN, mas ainda não deve ser chamado de release mobile/online aprovado.
 
-Os repositórios legados (`legacy-DK/`, `legacy-dungeon-keeper-rpg/`) contêm regras de negócio
-maduras (join requests, rate limiting, Sentry, Redis) mas stack Python/FastAPI incompatível
-com a base React/TypeScript/Vite do `app/`.
+O maior ganho foi transformar o servidor LAN em uma fronteira autoritativa: origem e host são validados, sockets possuem binding único, mensagens têm schema runtime, projeções são filtradas por participante e a persistência não sobrescreve silenciosamente o estado em caso de corrida/crash comum.
 
-### Decisões arquiteturais já tomadas
+## Priorização encontrada
 
-| Decisão | Status |
-|---------|--------|
-| Multi-ruleset como camada explícita | ✅ Implementado |
-| Sessão presencial LAN com WebSocket | ✅ Implementado |
-| Personagem persistente (multi-campanha) | ✅ Modelado em v1.ts |
-| Biblioteca do Mestre (18 tipos) | ✅ Implementado |
-| Palco com apresentação seletiva | ✅ Implementado |
-| Reconexão com idempotência | ✅ Implementado no server |
-| Tema paranormal/dossier | ✅ Implementado |
-| Offline-first com IndexedDB | ✅ Implementado |
-| PWA | ✅ Configurado |
+### P0 / BLOCKER-CRITICAL
 
----
+| Achado | Risco original | Estado |
+|---|---|---|
+| Origin LAN rejeitava IP real do celular e o smoke não enviava Origin | Playtest físico impossível/falso PASS | Corrigido e testado |
+| Um socket podia permanecer na sessão A após assumir papel Mestre na sessão B | Vazamento cross-session/elevação de privilégio | Corrigido e testado |
+| URL malformada, diretório estático ou stream podiam encerrar o processo | DoS remoto de uma requisição | Corrigido e testado |
+| Checagem de path por prefixo permitia servir arquivo irmão de `dist` | Leitura indevida de artefatos | Corrigido e testado |
+| SQL legado de snapshots aceitava acesso anônimo global por slot | Leitura/sobrescrita de snapshot completo | Sync frontend desativado e SQL endurecido; banco externo ainda exige migração |
 
-## Estado do Git — app/
+### P1 / HIGH
 
-### Branch
-`v1-presencial` (já criada, com commits)
+| Área | Correção |
+|---|---|
+| Ownership online | `masterUserId` é serializado/hidratado e exigido na retomada |
+| Sessão encerrada | Estado terminal; mutações posteriores são negadas |
+| Reconnect de palco | Histórico curto por audiência restaura o último palco relevante |
+| Validação | Allowlist runtime para mensagens, projeção, audiência, palco e eventos; payload/profundidade/tamanho limitados |
+| Privacidade | Personagem alheio, HP/condições de terceiros, tokens sob fog e campos privados são removidos no servidor |
+| Persistência LAN | Fila single-flight, arquivo temporário, `fsync`, rename, backup, limite de tamanho, permissões e arquivo isolável por teste |
+| Mobile/iOS | URLs de API/QR absolutas no Capacitor; `https://localhost` e `capacitor://localhost` tratados de forma exata |
+| Recursos Ordem | PV/PE/SAN canônicos no ruleset e adapters legados sincronizados/reparados |
+| Recompensa | Deduplicação por ID estável e fim de combate idempotente |
+| Cliente realtime | Parsing seguro, geração de socket e outbox FIFO em memória com ACK/actionId |
+| Mapa | Estado explícito, debounce, canvas lógico/DPR, `canvasSize` e projeção responsiva |
 
-### Último commit
-`0f14e98` — feat: ship expanded platform and pages-ready build
+### P2 / MEDIUM
 
-### Arquivos modificados (24)
-```
-M  .gitignore
-M  index.html
-M  package-lock.json
-M  package.json
-M  src/components/game/AudioPlayer.tsx
-M  src/components/game/InteractiveMap.tsx
-M  src/components/ui/NavBar.tsx
-M  src/config/auto-content.ts
-M  src/domain/models.ts          # +40 linhas: V1 fields (rulesetId, ordem, history...)
-M  src/index.css                 # +133 linhas: tema paranormal
-M  src/lib/campaignSystems.ts    # +23 linhas
-M  src/lib/characterRules.ts     # +2 linhas
-M  src/lib/db.ts                 # +6 linhas
-M  src/lib/snapshot.ts           # +23 linhas: normalização V1
-M  src/main.tsx                  # +5 linhas
-M  src/pages/CampaignForm.tsx    # +30 linhas
-M  src/pages/CharacterForm.tsx   # +305 linhas: multi-ruleset + guided/free/imported
-M  src/pages/SessionRunner.tsx   # +37 linhas
-M  src/router.tsx                # +6 linhas
-M  src/store/AppStore.test.tsx   # +27 linhas
-M  src/store/AppStore.tsx        # +251 linhas: operações V1
-M  src/store/defaultData.ts      # +332 linhas: dados V1
-M  tailwind.config.js            # +46 linhas: tema paranormal
-M  vite.config.ts                # +20 linhas
-```
+- Rolador do Mestre passou a usar o contrato `Ruleset` de Ordem; legado d6 permanece isolado fora da V1.
+- Chat/quadro baseados em `localStorage`/`BroadcastChannel` foram rotulados como locais, sem promessa de envio a celulares.
+- Encerramento local é bloqueado enquanto a mesa live está desconectada/reconectando.
+- Testes Playwright que apenas imprimiam valores ganharam assertivas e deixaram de logar storage/tokens.
+- Probes legados que criavam usuários externos, imprimiam tokens ou não falhavam o processo foram removidos.
+- PWA ganhou PNGs instaláveis/maskable, idioma correto e zoom; bundle mobile não inclui service worker.
+- Android ganhou testes úteis, backup desativado, `FileProvider` restrito e gates unit/lint.
+- O simulador degradado agora usa a base correta e encerra seu grupo de processos.
+- A cobertura deixou de medir seis arquivos selecionados e passou a medir todo `src/` elegível.
+- Toolchain foi atualizado sem major, removendo todos os advisories critical e reduzindo o audit completo de 24 para 7 achados.
 
-### Arquivos não trackeados (10+)
-```
-.tools/vite-build.mjs
-.tools/vitest-run.mjs
-public/dossier-mark.svg
-server/lan-server.mjs           # Servidor LAN (492 linhas)
-server/lan-smoke.mjs
-src/components/live/DirectorBar.tsx
-src/components/live/LiveSessionHostPanel.tsx
-src/domain/v1.ts                # Domínio V1 (201 linhas)
-src/pages/LivePlayerPage.tsx    # Página do jogador (250 linhas)
-src/pages/MasterStudio.tsx      # Estúdio do Mestre (140 linhas)
-src/pages/StoryBoard.tsx        # Quadro narrativo (82 linhas)
-src/realtime/LiveSessionContext.tsx  # Provider React (238 linhas)
-src/realtime/protocol.ts        # Protocolo LAN (67 linhas)
-src/realtime/projection.ts      # Projeção de estado (59 linhas)
-src/rulesets/registry.ts        # Registro de rulesets (20 linhas)
-src/rulesets/types.ts           # Tipos de ruleset (114 linhas)
-src/rulesets/ordemCompatible.ts # Ruleset ORDEM (114 linhas)
-```
+### P3 / LOW-DÍVIDA
 
----
+- `AppStore.tsx` e `server/lan-server.mjs` continuam grandes; dividir agora aumentaria o risco antes do playtest.
+- Alguns formulários/componentes extensos ainda misturam orquestração e apresentação.
+- `@types/qrcode`/`@types/ws` estão em dependencies, embora sejam tipos de desenvolvimento.
+- Browserslist informa `caniuse-lite` desatualizado; não afetou os builds.
+- Vitest 4.1 com a configuração Vite 5 emite avisos de compatibilidade futura, sem falha atual.
 
-## Arquitetura verificada
+## Segurança após as correções
 
-### 1. Multi-Ruleset (`src/rulesets/`)
-- `types.ts`: `Ruleset`, `CharacterSchema`, `DiceRules`, `CombatRules`, `ProgressionRules`, `ThemeDefinition`
-- `ordemCompatible.ts`: Implementação completa "Protocolo Paranormal" com 5 atributos, 3 recursos, 8 skills, dados Nd20kh1
-- `registry.ts`: Registro + lookup, fallback para ordem-compatible
+### BLOCKER
 
-**Status**: ✅ Sólido. Pronto para V1.
+Nenhum blocker reproduzível permanece no fluxo LAN local automatizado.
 
-### 2. Domínio V1 (`src/domain/v1.ts`)
-- `PlatformUser`, `CharacterHistoryEvent`, `CharacterParticipation`, `CampaignEntryPolicy`
-- `OrdemCompatibleCharacterData`: Atributos, recursos, skills, habilidades
-- `LibraryEntity`: 16 tipos (npc, creature, villain, item, place, etc.)
-- `DiceLogEntry`, `SessionFeedback`, `RecordingConsent`, `CriticalActionLog`
-- Placeholders: `FeatureEntitlement`, `Wallet`, `SocialStub`
+### CRITICAL
 
-**Status**: ✅ Bem modelado. Separation of concerns entre models.ts (legado) e v1.ts (novo).
+Nenhum critical permanece no código executado por padrão. Se um Supabase já tiver recebido o SQL legado permissivo, a exposição externa continua crítica até a migração/RLS ser aplicada no próprio projeto.
 
-### 3. Realtime LAN (`src/realtime/` + `server/`)
-- `protocol.ts`: `LiveParticipant`, `StagePresentation`, `SessionProjection`, `LiveEvent`
-- `LiveSessionContext.tsx`: Provider React com reconexão exponencial, auth via localStorage
-- `projection.ts`: Sanitização de dados por papel (master vs player)
-- `lan-server.mjs`: Servidor HTTP + WS com persistência, rate limiting, QR code, heartbeat
+### HIGH
 
-**Status**: ✅ Funcional. Reconexão, idempotência de eventos, isolamento por audiência.
+- Vite 5 permanece em advisory HIGH do servidor de desenvolvimento; a correção indicada pelo audit é major. O playtest usa `npm run playtest:lan`/servidor de produção. Não exponha `dev`, `dev:public` ou `dev:lan` em rede não confiável.
+- A persistência ONLINE ainda faz replace de participantes sem transação e dedup de evento sem constraint/RPC atômica. É risco de integridade para uso público, não para LAN.
 
-### 4. Páginas V1
-- `LivePlayerPage.tsx`: Join flow, resource cards, dice roller, stage focus, audio sync, feedback
-- `MasterStudio.tsx`: 16 tipos de LibraryEntity, criação rápida/completa, importação, busca
-- `StoryBoard.tsx`: Reordenação de cenas, conexões com condição/consequência
-- `DirectorBar.tsx`: Apresentação por tipo (cena, NPC, mapa, combate, som, recompensa)
-- `LiveSessionHostPanel.tsx`: QR code, código, aprovação, atribuição de personagem
+### MEDIUM
 
-**Status**: ✅ Implementadas. Prontas para refinamento.
+- `npm audit --omit=dev`: 2 moderates do React Router 6; uma envolve SSR hydration não usada pela SPA e outra open redirect por backslash. A correção completa requer React Router 7.
+- Audit completo: 6 moderates e 1 high, todos concentrados em toolchain/CLI e nos itens acima.
+- Access token online não possui refresh seguro; ao expirar, o servidor bloqueia novas ações privilegiadas e exige reconexão/login.
+- Tokens de Mestre/jogador permanecem em `localStorage`; qualquer XSS no mesmo origin pode capturá-los.
 
-### 5. Store e Persistência
-- `AppStore.tsx` (~1200 linhas): Reducer com 40+ actions, IndexedDB, BroadcastChannel
-- `defaultData.ts`: Dados V1 iniciais
-- `snapshot.ts`: Normalização de snapshots com versão
+### LOW
 
-**Status**: ✅ Monolítico mas funcional. Refatoração futura.
+- Rate limits são por processo, sem coordenação distribuída.
+- LAN usa HTTP/WS e confia no limite físico da rede doméstica; TLS não foi implementado.
 
----
+## Arquitetura e dados
 
-## Testes
+- `ordem-compatible` é o único ruleset registrado e suportado de ponta a ponta.
+- Recursos Ordem vivem em `character.ordem.resources`; `currentHp/currentMp` continuam como adapters de compatibilidade.
+- Personagem ainda carrega `campaignId`; `CharacterParticipation` está modelado, mas não há fluxo completo de personagem global/adaptado.
+- `CharacterVersion` não existe no código atual.
+- Eventos de jogador possuem actionId/outbox/ACK; `session:state`, palco e encerramento ainda são fire-and-forget.
+- O mapa possui canal explícito de atualização, mas o restante da integração AppStore↔LiveSession continua parcial.
+- O sync remoto legado de snapshots/cofre fica bloqueado até autenticação e ownership reais.
 
-### Quantidade
-**30 arquivos de teste** encontrados em `src/`:
+## Performance
 
-| Categoria | Arquivos |
-|-----------|----------|
-| Store | AppStore.test.tsx, Rewards.test.tsx |
-| Lib | adminSecurity, attachments, characterRules, db, github, logger, sessionReports, snapshot, supabase (2) |
-| Components | AudioPlayer, CombatTracker, Dashboard, ImageUpload, NavBar, PageHero, SnapshotControlPanel, AppDiagnosticsPanel |
-| Pages | CampaignForm, CampaignList, CharacterForm, PlayerConsole, SessionReports, SessionRunner |
-| Config | auto-content (2) |
-| Data | catalog, gameCatalog |
-| Admin | AdminAccessContext, adminMetrics |
-| Rulesets | ordemCompatible |
-| Realtime | projection |
+- Mapa deixou de manter `requestAnimationFrame` permanente e envia mudanças com debounce.
+- Históricos, actionIds, filas, payloads, buffers e sessões possuem limites.
+- Build web final: chunk principal 309,22 kB (100,06 kB gzip); `SessionRunner` 80,33 kB (21,35 kB gzip), carregado por rota lazy.
+- Teste de carga local: 10 stores/mesas e 50 jogadores simulados, aprovado. Ele mede reducer/React local, não rede/WebSocket.
+- Simulação 3G/CPU degradada: desktop e mobile completaram o cenário; média total 10,60 s e carga inicial 4,35 s.
 
-### Cobertura configurada
-- Thresholds: lines 80%, functions 80%, branches 65%, statements 80%
+## Matriz final automatizada
 
-### Novos testes V1 já existentes
-- `ordemCompatible.test.ts` — testa o ruleset
-- `projection.test.ts` — testa a projeção de sessão
+| Gate | Resultado |
+|---|---|
+| TypeScript | PASS |
+| Vitest/regressão | PASS — 47 arquivos, 138 testes |
+| Cobertura global | PASS — 52,34% linhas; 49,57% statements; 41,82% funções; 38,59% branches |
+| Segurança unitária | PASS — 3 arquivos, 11 testes |
+| LAN funcional + adversarial | PASS |
+| 1 Mestre + 3 jogadores | PASS — 20 etapas, 78 asserções |
+| Playwright | PASS — 10/10, Chromium desktop + Pixel 5 emulado |
+| Performance | PASS — 3/3 |
+| Carga local | PASS — 1/1 (10 mesas/50 jogadores simulados) |
+| Degradado | PASS — 2 perfis |
+| Build web/PWA | PASS |
+| Build mobile | PASS |
+| Capacitor sync Android | PASS |
+| Gradle assemble/unit/lint | PASS |
 
----
+`npm test` e `npm run test:regression` são aliases idênticos; a suíte completa foi executada uma vez por gate, além da rodada instrumentada de cobertura.
 
-## Legados
+## Não executado
 
-### legacy-DK/ (Python/FastAPI)
-- Stack: Python, FastAPI, SQLAlchemy, Alembic, WebSocket, Redis, Sentry
-- Diferenciais: Alembic migrations, rate limiting, JWT refresh rotation, WebSocket clustering
-- **Não reaproveitável diretamente** — stack diferente, conceitos podem inspirar
+- Firebase App Testing Agent/Test Lab;
+- Android instrumentado em emulador/aparelho e instalação física do APK;
+- iOS Simulator, TestFlight ou aparelho físico;
+- mesa real com roteador, QR e três celulares;
+- backend online/Supabase real e harness 1 Mestre + 4 jogadores;
+- Firefox/WebKit;
+- migrações em serviços externos.
 
-### legacy-dungeon-keeper-rpg/ (Python/FastAPI + React/CRA)
-- Stack: Python, FastAPI, SQLite, React 18, CRA
-- Diferenciais: CRUD completo, models, schemas Pydantic
-- **Não reaproveitável diretamente** — CRA vs Vite, server-side vs client-side
+## Decisão
 
----
+**GO condicionado para iniciar o playtest físico LAN.**
 
-## Riscos identificados
-
-1. **AppStore.tsx monolítico** (1200+ linhas) — difícil manutenção, mas funcional
-2. **Nenhum commit desde o trabalho V1** — 24 modificados + 10 untracked não commitados
-3. **Testes ainda não verificados** — rodando neste momento
-4. **Supabase não configurado** — `supabase.ts` existe mas env vars ausentes
-5. **PWA icons duplicados** — mesmo SVG para todos os tamanhos
-6. **Scripts PowerShell** — só Windows, não portáveis
-
----
-
-## Conclusão
-
-O trabalho V1 existente em `app/` é **substancial e de boa qualidade**. A arquitetura multi-ruleset,
-o sistema LAN, as páginas V1 e os tipos de domínio estão coerentes com o `AGENTS.md`.
-
-**Próximo passo**: Commitar o trabalho atual, verificar os testes, e avançar para a
-Fase 1 (Fundação) refinando o que já existe em vez de construir do zero.
+O primeiro playtest deve usar build/servidor de produção, rede controlada e checklist de `docs/PLAYTEST_GUIDE.md`. Qualquer uso ONLINE ou release mobile continua **NO-GO** até as pendências específicas serem validadas.

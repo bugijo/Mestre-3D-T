@@ -1,126 +1,115 @@
-# V1 TODO List — Estado Atual
+# V1 — estado e próximas ações
 
-> Atualizado: 2026-08-19 (Documentação + Playwright)
-> Branch: `mobile-alpha`
+Atualizado para a branch local `sol/final-technical-audit`, base `origin/mobile-alpha` em `ee1c69cff9d97c7e80570659876cd53cfee5da9a`.
 
----
+## Concluído e comprovado por automação
 
-## ✅ Concluído
+### Fundação
 
-### Fase 0 — Estado atual
-- [x] Auditoria dos 3 repositórios
-- [x] Preservação do trabalho V1 do Codex
-- [x] TypeScript limpo, build OK, 114/114 testes verdes
-- [x] LAN smoke test: protocolo validado
-- [x] Playtest E2E (31 passos, 0 falhas)
-- [x] Playwright chromium smoke (desktop + mobile)
+- [x] Preservar a stack React/TypeScript/Vite/Tailwind/IndexedDB/PWA.
+- [x] Contrato explícito de `Ruleset` e implementação `ordem-compatible`.
+- [x] Tema paranormal/dossiê original e responsivo.
+- [x] Rotas lazy para dashboard, campanhas, personagens, estúdio, sessão e jogador live.
+- [x] Demo original “O Caso de Santa Aurora”.
 
-### Fase 1 — Fundação
-- [x] Multi-ruleset implementado (types, registry, ordemCompatible)
-- [x] Domínio V1 completo (v1.ts)
-- [x] Tema paranormal/dossier em index.css + tailwind.config
-- [x] Rotas V1 no router (MasterStudio, StoryBoard, LivePlayerPage, SessionRunner)
-- [x] LivePlayerPage mobile-first
-- [x] DirectorBar funcional
-- [x] LiveSessionHostPanel com QR/código/aprovação
+### Personagem e regras V1
 
-### Fase 2 — Personagem
-- [x] 3 personagens jogadores na demo (Lia, Caio, Tainá)
-- [x] NPC e criatura na demo
-- [x] Criação guiada, livre e importação
+- [x] Criação guiada/livre/importação com revisão local.
+- [x] Recursos Ordem canônicos (PV, PE e SAN) derivados no ruleset.
+- [x] Adapters legados reparados e sincronizados em edição, dano e combate.
+- [x] Rolador da sessão Mestre usando d20/maior resultado do ruleset Ordem.
+- [x] Recompensa e encerramento de combate idempotentes por ID estável.
 
-### Fase 3 — Mestre
-- [x] Biblioteca (MasterStudio) com 16 tipos de entidade
-- [x] Criação rápida/completa
-- [x] Importação com revisão
+### Sessão LAN/realtime
 
-### Fase 4 — Sessão LAN
-- [x] Servidor LAN com WebSocket
-- [x] Host create/resume
-- [x] Player join com token de reconexão
-- [x] Approve/decline com atribuição de personagem
-- [x] Session state sync (broadcastProjection)
-- [x] Stage present com audience filtering
-- [x] Event system com deduplicação
-- [x] QR code em /api/qr
-- [x] Persistência em disco
-- [x] Rate limiting e heartbeat
-- [x] **Validação de Origin no WebSocket** (P5)
-- [x] **Reconexão single-connection** (P4)
-- [x] **Código de sessão de 8 chars** (P8)
-- [x] **maxPayload 2MB** (1.16)
-- [x] **Jitter no reconnect backoff** (3.5)
+- [x] Servidor HTTP/WebSocket escutando em LAN e exibindo endereços locais.
+- [x] Código de oito caracteres, QR, join, aprovação e associação de personagem.
+- [x] Reconnect com socket único por Mestre/participante.
+- [x] Outbox de eventos em memória com `actionId`, ACK, limite e reenvio por geração.
+- [x] Palco público/privado com histórico relevante para resume.
+- [x] Sessão encerrada como estado terminal.
+- [x] Runtime validation, payload/rate limits, heartbeat e proteção de buffer.
+- [x] Origin/Host exatos para IP LAN, web, Android e iOS Capacitor.
 
-### Fase 5 — Palco
-- [x] DirectorBar → Stage (scene, npc_reveal, map, combat, reward, message)
-- [x] Private stage (só jogador específico)
-- [x] Projeção sanitizada por papel
+### Privacidade e persistência
 
-### Fase 6 — Recursos de jogo
-- [x] Rolador de dados com ruleset
-- [x] Suporte a áudio sincronizado
-- [x] Mapa com tokens e névoa de guerra
-- [x] CombatTracker
+- [x] Projeção server-side por personagem.
+- [x] Segredo/rolagem privados filtrados no backend.
+- [x] HP/condições de terceiros e tokens ocultos sob fog removidos antes do envio.
+- [x] Persistência LAN serializada, atômica, com backup/recuperação e arquivo isolado nos testes.
+- [x] Sync remoto anônimo de snapshot/cofre desativado no frontend.
+- [x] SQL de referência alterado para ownership/RLS, sem aplicar em serviço externo.
 
-### Fase 7 — Encerramento
-- [x] End session
-- [x] Histórico de eventos
-- [x] Feedback do jogador
-- [x] Recording consent
+### Mapa, PWA e mobile
 
-### Fase 8 — QA e Estabilidade
-- [x] Demo "O Caso de Santa Aurora" completa
-- [x] 3 personagens jogadores
-- [x] Mesa virtual 1 Mestre + 4 jogadores (Ciclo 2 e Ciclo 3)
-- [x] Ciclo 3: 6 correções de segurança/estabilidade
-- [x] Graceful degradation Admin crypto em HTTP LAN (P1)
-- [x] 114/114 testes, typecheck 0 erros, build OK
-- [x] 0 BLOCKER / 0 CRITICAL / 0 HIGH restantes
+- [x] Canal explícito de map state, debounce e `canvasSize` responsivo.
+- [x] Canvas lógico com DPR correto e sem loop permanente.
+- [x] PWA web com manifest `pt-BR`, ícones PNG/maskable e zoom permitido.
+- [x] Bundle Capacitor sem service worker PWA duplicado.
+- [x] URLs de API/QR absolutas fora do origin do WebView.
+- [x] Android: package/testes corrigidos, backup desativado e FileProvider restrito.
 
-### Documentação
-- [x] docs/V1_PLAYTEST.md — resultados do playtest
-- [x] docs/PLAYTEST_GUIDE.md — guia para usuário não técnico
-- [x] docs/V1_TODO.md (este arquivo)
-- [x] docs/QA_MASTER_REPORT.md — 3 ciclos de QA
-- [x] docs/QA_SECURITY_REALTIME_REPORT.md — auditoria de segurança
-- [x] docs/VIRTUAL_TABLE_PLAYTEST.md — mesa virtual
+### Qualidade
 
----
+- [x] 47 arquivos/138 testes Vitest.
+- [x] Cobertura real de todo `src/` elegível com gate 50/47/40/35.
+- [x] LAN funcional e adversarial.
+- [x] Harness 1M+3J com 20 etapas/78 asserções reais.
+- [x] Playwright 10/10 em Chromium desktop e Pixel 5 emulado.
+- [x] Carga local de 10 mesas/50 jogadores, performance e rede degradada.
+- [x] Builds web/mobile, Capacitor sync, Gradle assemble/unit/lint.
+- [x] Testes legados inseguros removidos; nenhum token é impresso pelos harnesses mantidos.
 
-## 🔄 Pendente (próximas execuções)
+## Obrigatório antes de declarar playtest físico aprovado
 
-### Prioridade Alta — Playtest físico
-- [ ] **Teste em celular real** — toque, QR, áudio, Wi-Fi real
-- [ ] **Teste 3+ celulares simultâneos** — validar concorrência real
-- [ ] **Teste em rede doméstica com roteador** — latência, perda de pacote
+- [ ] Instalar o APK atual em pelo menos um Android físico modesto.
+- [ ] Abrir a versão web do Mestre e conectar três celulares no mesmo roteador.
+- [ ] Ler o QR em aparelho diferente e confirmar que o endereço LAN correto abre.
+- [ ] Perder/recuperar Wi-Fi durante mudança de cena, combate e recompensa.
+- [ ] Reiniciar o processo servidor e confirmar recuperação da sessão ativa.
+- [ ] Validar áudio real, volume, loop e política de autoplay em celular/TV.
+- [ ] Validar toque, teclado, scroll, back, portrait, safe area e zoom.
+- [ ] Confirmar que segredo e rolagem privada não aparecem nos outros aparelhos.
+- [ ] Validar mapa/fog/tokens em celular, notebook e projetor/TV.
+- [ ] Encerrar sessão, revisar histórico e enviar feedback.
 
-### Prioridade Média
-- [x] docs/V1_ARCHITECTURE.md — diagrama de camadas
-- [x] docs/RULESET_ARCHITECTURE.md — multi-ruleset
-- [ ] Integrar AppStore com LiveSessionContext (sync bidirecional)
-- [ ] Página de histórico do personagem (CharacterHistoryEvent)
-- [ ] Upload de imagem de personagem funcional
-- [ ] HTTPS LAN (mkcert) — desbloqueia Admin completo, PWA, cookies seguros
-- [ ] Schema validation (Zod) para mensagens WS
-- [ ] Rate limiting global por IP
+## Alta prioridade após o playtest
 
-### Prioridade Baixa / Futuro
-- [ ] Suporte a Firefox e WebKit no Playwright smoke
-- [ ] Testes de carga (load testing) em rede real
-- [ ] Refatoração do AppStore (~1200 linhas)
-- [ ] Global rate limiting
-- [ ] Seq gap detection no cliente
+- [ ] Adicionar ACK/versão para `session:state`, palco e `session:end`.
+- [ ] Persistir a outbox de eventos se o playtest comprovar necessidade além do reconnect em memória.
+- [ ] Modelar/implementar `CharacterVersion` e fluxo global `CharacterParticipation`/adaptação.
+- [ ] Remover dependência funcional de `character.campaignId` para personagem persistente.
+- [ ] Aplicar e validar migration externa de snapshots/cofre com Auth + `owner_id` + RLS.
+- [ ] Tornar persistência ONLINE transacional e dedup atômico com constraint/RPC.
+- [ ] Implementar refresh/reauth do access token online.
+- [ ] Expandir testes UI do mapa, HostPanel e LivePlayerPage.
 
----
+## Média prioridade
 
-## Métricas atuais
+- [ ] Decompor `AppStore` por domínio sem mudar comportamento.
+- [ ] Extrair handlers do servidor após estabilizar o protocolo no playtest.
+- [ ] Substituir chat/quadro local por eventos WebSocket ou removê-los.
+- [ ] Implementar fluxo completo de upload/exportação/versão de ficha.
+- [ ] Testar PWA instalada, update e offline em navegador real.
+- [ ] Adicionar Firefox e WebKit ao gate quando o custo de CI couber em R$0.
+- [ ] Resolver conflito Kotlin da tarefa AndroidTest agregada e executar instrumentação.
+- [ ] Planejar migração Vite/React Router apenas com suíte verde; não fazer major automático.
 
-| Métrica | Valor |
-|---------|-------|
-| Testes passando | 114/114 (40 arquivos) |
-| TypeScript | Strict, 0 erros |
-| Build | ✅ PWA + dist (20.55s) |
-| Mesa virtual | ✅ 1 Mestre + 4 jogadores |
-| BLOCKER/CRITICAL/HIGH | 0 |
-| Commits locais não pusheados | vários (v1-presencial) |
-| Pronto para playtest físico | ✅ SIM |
+## Futuro, fora da V1
+
+- [ ] Implementar D&D 5e, 3DeT Victory e custom como plugins completos de ruleset.
+- [ ] Login social, videochamada, rede social e mesas públicas.
+- [ ] Marketplace/pagamentos/entitlements, sem pay-to-win.
+- [ ] IA generativa, 3D e miniaturas somente atrás de capability e orçamento explícito.
+- [ ] Cluster realtime/rate limit distribuído/TLS público.
+
+## Situação de saída
+
+| Alvo | Estado |
+|---|---|
+| Automação local LAN | PASS |
+| Pronto para começar playtest físico controlado | SIM |
+| Playtest físico aprovado | NÃO — pendente |
+| Release Android aprovado | NÃO — pendente dispositivo |
+| iOS aprovado | NÃO — não executado |
+| ONLINE aprovado | NÃO — não executado e com dívidas de persistência/auth |

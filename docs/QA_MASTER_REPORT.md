@@ -1,67 +1,80 @@
-# QA Master Report — RPG V1 Presencial
+# QA Master Report — auditoria final local
 
-## Ciclo 3 — Correções de Segurança/Estabilidade + Mesa Virtual
+## Escopo e veredicto
 
-### Data
-2026-08-10
+Auditoria executada sobre `origin/mobile-alpha` (`ee1c69cff9d97c7e80570659876cd53cfee5da9a`) na branch local `sol/final-technical-audit`.
 
-### QAs Envolvidos
-- **QA-1 (Funcional/UX)**: Verificação de rotas, LAN smoke, HTTP LAN, QR code, build
-- **QA-2 (Segurança/Realtime)**: Verificação de autorização, reconexão, concorrência, Origin validation
-- **Mesa Virtual**: 1 Master + 4 jogadores simulados, full session flow
+**Resultado:** gates automatizados locais aprovados; início de playtest físico LAN autorizado de forma condicionada. Release Android/iOS e modo ONLINE não estão aprovados porque não foram exercitados nos ambientes correspondentes.
 
-### Bugs Corrigidos (Ciclo 3)
+## Falhas críticas encontradas e corrigidas
 
-| ID | Severidade | Descrição | Arquivo | Status |
-|----|-----------|-----------|---------|--------|
-| P4 | HIGH | Reconexão permite múltiplas conexões simultâneas | `server/lan-server.mjs` | ✅ Corrigido |
-| P5 | HIGH | Sem validação de Origin no WebSocket | `server/lan-server.mjs` | ✅ Corrigido |
-| P8 | LOW | Código de sessão 6 chars bruteforceável | `server/lan-server.mjs` | ✅ Corrigido (8 chars) |
-| 1.16 | MEDIUM | maxPayload 12MB permite DoS | `server/lan-server.mjs` | ✅ Corrigido (2MB) |
-| 3.5 | MEDIUM | Sem jitter no reconnect backoff | `src/realtime/LiveSessionContext.tsx` | ✅ Corrigido |
-| P1 | CRITICAL | Web Crypto falha em HTTP LAN — Admin quebrado | `src/lib/secureContext.ts` + `AdminPortal.tsx` + `AdminAccessContext.tsx` | ✅ Graceful degradation |
+| Severidade | Problema | Evidência de regressão |
+|---|---|---|
+| BLOCKER | Origin do IP LAN real era rejeitado enquanto o smoke omitira Origin | Handshake com Origin/Host real no security smoke |
+| CRITICAL | Socket podia trocar de sessão sem sair da anterior e receber dados como Mestre | Cenário cross-session adversarial |
+| CRITICAL | Request com encoding inválido/diretório podia derrubar Node | Requests reais e health após ataque |
+| HIGH | Traversal por prefixo de `dist` | Caminho codificado recusado |
+| CRITICAL externo | Snapshot Supabase legado com RLS anônimo | Sync frontend bloqueado + SQL de ownership; migração externa pendente |
+| HIGH | Projeção transmitia personagem/combat/mapa além do necessário | Asserções de bytes/objetos recebidos por três jogadores |
+| HIGH | Persistência podia sobrepor/truncar sessão | Escritas serializadas, backup, corrupção/restart e arquivo de teste isolado |
+| HIGH | Ownership online se perdia após restart | `masterUserId` persistido e validado |
+| HIGH | Sessão encerrada continuava mutável | Mensagens posteriores negadas |
 
-### Pendências Não Corrigidas (pós-Ciclo 3)
+## Testes finais
 
-| ID | Severidade | Descrição | Motivo |
-|----|-----------|-----------|--------|
-| P2 | HIGH | PWA/Service Worker falha em HTTP LAN | Requer HTTPS; degradação silenciosa (app funciona) |
-| P3 | HIGH | Token de Mestre em localStorage vulnerável a XSS | Requer HttpOnly cookies + HTTPS; risco aceito para V1 LAN |
-| 1.10 | HIGH | Player targeted events forçados a `all` | Design intencional; master pode direcionar |
-| 1.11 | HIGH | Validação de entrada insuficiente | Mitigado por `safeText()` + server-side filtering |
-| P6 | MEDIUM | Sem validação de schema (Zod) para mensagens WS | Refatoração maior; não bloqueia playtest |
-| P7 | MEDIUM | Rate limiting apenas por conexão, não global | LAN confiável; baixo risco |
-| 1.13 | MEDIUM | Cliente não detecta gaps de seq no reconnect | Raro em LAN estável |
-| 1.14 | MEDIUM | ActionIds cleanup usa timestamp de evento | Edge case; IDs persistem |
-| 1.17 | LOW | Conexão não fecha após erros de parse repetidos | Baixo impacto |
-| 1.18 | LOW | XSS via stage content | React auto-escaping protege |
+| Gate | Resultado |
+|---|---|
+| `npm run typecheck` | PASS |
+| `npm test` | PASS — 47 arquivos, 138 testes |
+| `npm run test:regression` | Mesmo comando de `npm test`; não duplicado |
+| `npm run test:coverage` | PASS — baseline global 52,34% linhas |
+| `npm run test:security` | PASS — 3 arquivos, 11 testes |
+| `npm run test:lan` | PASS — funcional + adversarial |
+| `node server/playtest-e2e.mjs` | PASS — 20 etapas, 78 asserções |
+| `npm run test:playwright` | PASS — 10/10 |
+| `npm run test:performance` | PASS — 3/3 |
+| `npm run test:load` | PASS — 10 mesas/50 jogadores simulados no AppStore |
+| `npm run test:degraded` | PASS — desktop/mobile emulados |
+| `npm run build` | PASS — PWA gerada |
+| `npm run build:mobile` | PASS — sem service worker PWA |
+| `npx cap sync android` | PASS |
+| Gradle assemble/unit/lint | PASS — 141 tarefas |
 
-### Resultado dos Testes Automatizados
+Playwright usa build fresco e servidor próprio com `reuseExistingServer: false`. O perfil móvel é Pixel 5 emulado pelo Chromium, não Android físico.
 
-```
-TypeScript: 0 errors
-Test Files: 1 failed (pre-existing Playwright config) | 40 passed
-Tests:      114 passed
-Build:      20.55s, PWA precache 704.24 KiB
-Performance QA: todos < 2ms SLA
-Load test (50 jogadores): p95 < 70ms
-```
+## O que o harness 1M+3J prova
 
-### Mesa Virtual — Resultado Final
+- join e três aprovações;
+- associação e isolamento de personagem/recursos;
+- palco público, NPC e segredo direcionado;
+- reconnect durante mudança de cena;
+- canvas/mapa/fog e ocultação de tokens;
+- combate com HP/condições próprios e dados de terceiros removidos;
+- rolagem pública e privada;
+- fim de combate e volta narrativa;
+- recompensa por actionId, duplicate ACK, resume e persistência sem duplicação;
+- encerramento recebido pelos três clientes.
 
-| Role | Status | Destaque |
-|------|--------|----------|
-| **MASTER-SIM** | ✅ Completo | Sessão completa: 8 cenas, combate 2 rodadas, recompensa |
-| **PLAYER-1-SIM** | ✅ Completo | Conectou, aprovado, recebeu cenas, rolou dados, combate |
-| **PLAYER-2-SIM** | ✅ Completo | **Segredo recebido exclusivamente** — audience filtering verificado |
-| **PLAYER-3-SIM** | ✅ Completo | **Reconexão verificada** — 15 actionIDs únicos, 0 duplicados |
-| **PLAYER-4-SIM** | ✅ Completo | Testes adversariais (bypass de actionId não reproduzido) |
+Ele testa o protocolo Node/WebSocket, não a interação visual em aparelhos reais.
 
-### Resumo Final
+## Dependências
 
-- **Ciclos de QA realizados**: 3
-- **Bugs corrigidos (total acumulado)**: 13 (7 Ciclo 1 + 6 Ciclo 3)
-- **Regressões**: 0
-- **Testes aprovados**: 114/114
-- **BLOCKER/CRITICAL/HIGH restantes**: 0 (pendências documentadas são limitações por design ou requerem HTTPS)
-- **Pronto para playtest físico**: ✅ SIM
+- Atualizações sem major removeram 2 critical, 3 high e vários moderates do audit inicial.
+- Estado final completo: 1 high + 6 moderates, concentrados em Vite dev, React Router e Capacitor CLI/transitivos.
+- Estado final de produção: 2 moderates de React Router.
+- Major upgrades automáticos foram evitados; exigem migração e regressão próprias.
+
+## Não executado
+
+- Firebase/Test Lab/App Testing Agent;
+- APK em dispositivo/emulador;
+- iOS Simulator/dispositivo;
+- PWA instalada/offline em aparelho;
+- Firefox/WebKit;
+- Supabase/backend online real;
+- harness online 1 Mestre + 4 jogadores;
+- rede doméstica, perda real de Wi-Fi, TV/projetor e áudio físico.
+
+## Critério para o próximo gate
+
+Executar `docs/PLAYTEST_GUIDE.md` em uma mesa real e registrar falhas por dispositivo/rede. Só depois atualizar “playtest físico” para PASS.

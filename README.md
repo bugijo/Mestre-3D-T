@@ -1,147 +1,127 @@
-# Mestre 3D&T (Web/PWA)
+# Dungeon Keeper — Mesa Presencial
 
-Aplicacao Web/PWA para mesas de 3D&T com foco em operacao de sessao, organizacao de campanha e uso offline-first.
+Plataforma React/TypeScript para preparar e conduzir RPG presencial. A V1 usa o ruleset original `ordem-compatible`, mantém dados locais em IndexedDB/PWA e oferece uma mesa LAN autoritativa por WebSocket.
 
-## Estado atual
+## Estado da V1
 
-- Dashboard do mestre com campanhas, backup local/remoto, acesso a relatorios e historico de sessoes.
-- Painel administrativo exclusivo com bootstrap do CEO, login com 2FA, auditoria e metricas operacionais.
-- Painel de diagnostico com logs locais, estado de cache e sinais operacionais do app.
-- Workspace de campanha com CRUD de arcos e cenas.
-- Runner de sessao com combate, iniciativa, feed da mesa, audio, confirmacao visual para acoes criticas e ferramentas de improviso.
-- Console do jogador com ficha, inventario, condicoes e comunicacao da mesa.
-- Relatorios de sessao com filtros, insights e exportacao rapida para clipboard.
-- Persistencia local via IndexedDB e sync manual opcional por slot no Supabase.
-- Logging local persistido para erros e eventos operacionais relevantes.
-- PWA com cache offline e instalacao no navegador.
-- Sistema visual reformulado com design system coeso, heros reutilizaveis, metricas padronizadas e shell responsivo.
+O código está aprovado nos gates automatizados locais e pronto para iniciar o playtest físico controlado. Isso ainda não significa release mobile aprovado: Android/iOS em aparelhos reais, Wi-Fi doméstico, áudio físico e backend online continuam pendentes.
+
+O fluxo automatizado cobre:
+
+- criação e retomada de sessão pelo Mestre;
+- entrada por código/QR, aprovação e associação de personagem;
+- projeção isolada por jogador, palco público/privado e reconexão;
+- mapa responsivo com tokens, grid e fog filtrado no servidor;
+- combate, rolagens públicas/privadas e recompensa idempotente;
+- encerramento terminal e persistência LAN com escrita atômica/backup;
+- PWA web e bundle Capacitor sem service worker concorrente.
+
+Somente `ordem-compatible` está registrado e validado de ponta a ponta. D&D 5e, 3DeT Victory e rulesets customizados são extensões futuras, não sistemas prontos.
 
 ## Stack
 
-- React 18
-- TypeScript
-- Vite
+- React 18, TypeScript e Vite
 - Tailwind CSS
-- IndexedDB
-- Supabase opcional
+- IndexedDB e PWA
+- Node HTTP/WebSocket para LAN ou modo online
+- Capacitor Android/iOS
+- Vitest e Playwright
+- Supabase opcional no servidor online
 
-## Rodando localmente
+## Instalação
 
 ```bash
-npm install
+npm ci
+```
+
+Desenvolvimento local do frontend:
+
+```bash
 npm run dev
 ```
 
-Build de producao:
+## Playtest presencial seguro
+
+Na raiz de `app/`, execute:
 
 ```bash
+npm run playtest:lan
+```
+
+Esse comando faz um build fresco e inicia o servidor próprio em modo de produção. Abra a URL do Mestre exibida no terminal, inicie a sessão e use o endereço/QR mostrado para os jogadores na mesma rede.
+
+`npm run dev:lan` usa o middleware de desenvolvimento do Vite. Reserve-o para desenvolvimento em rede confiável; não o exponha em Wi-Fi público ou compartilhado.
+
+O transporte LAN é HTTP/WS, sem TLS. Código, aprovação e tokens de retomada são adequados ao modelo de uma rede doméstica confiável, não à Internet.
+
+Consulte [docs/PLAYTEST_GUIDE.md](docs/PLAYTEST_GUIDE.md) antes da primeira mesa física.
+
+## Comandos de qualidade
+
+```bash
+npm run typecheck
+npm test
+npm run test:coverage
+npm run test:security
+npm run test:lan
+node server/playtest-e2e.mjs
+npm run test:performance
+npm run test:load
+npm run test:degraded
+npm run test:playwright
 npm run build
+npm run build:mobile
+npx cap sync android
 ```
 
-Preview aberto para a rede local:
+`npm test` e `npm run test:regression` são atualmente o mesmo comando; uma única execução limpa cobre ambos.
+
+Android via CLI requer JDK 21 e SDK configurados. O gate usado é:
 
 ```bash
-npm run preview:public
+cd android
+./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon
 ```
 
-Publicacao rapida para testes externos:
+O teste instrumentado pode ser compilado com `:app:assembleDebugAndroidTest`, mas só é executado com emulador/aparelho.
 
-```bash
-npm run publish:test
-```
+## Persistência e segurança
 
-Supervisor para reabrir o tunel se cair:
+- O snapshot principal é local-first.
+- A persistência de sessão LAN usa arquivo configurável, fila serializada, arquivo temporário, `fsync`, rename e backup.
+- O servidor valida mensagens em runtime, limita payload/rate, valida Origin/Host e filtra dados privados antes da transmissão.
+- O sync remoto legado de snapshots/cofre está desativado no frontend até existir autenticação por usuário e RLS com `owner_id` no banco já implantado.
+- `QUICK_SETUP.sql` contém a direção de migração; aplicar SQL em um projeto externo é uma ação operacional e não foi feita por esta auditoria.
+- Nunca trate slot, código de sessão ou token em `localStorage` como segredo apropriado para uma implantação pública.
 
-```bash
-npm run publish:watch
-```
+## Modo online
 
-Consultar a ultima URL publica capturada:
+O servidor possui caminho ONLINE com Supabase Auth/persistência, mas não foi exercitado contra um backend real neste ciclo. Antes de uso público, ainda são necessários:
 
-```bash
-npm run publish:url
-```
+- schema/migrações compatíveis e RLS aplicadas externamente;
+- transação/RPC para sessão, participantes e eventos;
+- restrição única de `actionId` no banco;
+- refresh/reauth do access token;
+- teste 1 Mestre + 4 jogadores em ambiente isolado.
 
-Se quiser servir em subpasta depois, defina antes do build:
+Não use os resultados LAN como prova do modo online.
 
-```bash
-VITE_APP_BASE_PATH=/sua-subpasta/
-npm run build
-```
+## Estrutura principal
 
-Testes:
+- `src/domain/`: modelos e entidades de domínio
+- `src/rulesets/`: contrato e implementação do ruleset V1
+- `src/store/`: estado local e persistência do aplicativo
+- `src/realtime/`: cliente, protocolo e projeção ao vivo
+- `server/`: servidor LAN/ONLINE, validação e harnesses
+- `android/` e `ios/`: projetos Capacitor existentes
+- `docs/`: arquitetura, auditoria, QA e roteiro de playtest
 
-```bash
-npm test -- --run
-```
+## Limites conhecidos
 
-Se ja existir um preview publico rodando na porta `4173`, rode o smoke em outra porta:
+- `AppStore` ainda é grande e deve ser decomposto por domínio após o playtest.
+- `session:state`, palco e encerramento não possuem ACK transacional; eventos de jogador possuem outbox/ACK em memória.
+- `CharacterVersion` e o fluxo completo de participação/adaptação entre campanhas ainda não existem.
+- Chat e quadro legados são locais entre abas do mesmo navegador e agora aparecem rotulados como tal.
+- A cobertura global é uma linha de base, não cobertura exaustiva de UI: 52,34% das linhas no último gate.
 
-```bash
-$env:QA_PORT='4174'
-npm run qa:browser-smoke
-```
-
-## Sync remoto opcional
-
-1. Crie um projeto no Supabase.
-2. Rode o SQL de `QUICK_SETUP.sql` no editor SQL do Supabase.
-3. Defina as variaveis:
-
-```bash
-VITE_SUPABASE_URL=...
-VITE_SUPABASE_ANON_KEY=...
-VITE_SUPABASE_TABLE=mestre_snapshots
-```
-
-4. No dashboard, use o painel "Backup da Mesa" para validar a conexao e enviar/baixar snapshots por slot.
-
-Para o cofre administrativo remoto opcional:
-
-```bash
-VITE_SUPABASE_ADMIN_TABLE=mestre_admin_vaults
-VITE_SUPABASE_ADMIN_SLOT=default-admin
-```
-
-## Observabilidade local
-
-- O dashboard expoe um painel "Diagnostico do App" com erros recentes, estado dos caches internos e eventos operacionais.
-- Os logs ficam persistidos localmente para facilitar suporte e depuracao da mesa sem depender de backend externo.
-- A geracao automatica de conteudo e o catalogo usam cache em memoria para evitar recomputacao desnecessaria.
-- O fluxo de anexos usa telemetria central, validacao consistente e suporte real a arrastar e soltar imagens.
-
-## Painel administrativo
-
-- A rota `/admin` exige autenticacao em duas etapas para perfis privilegiados.
-- O primeiro acesso faz bootstrap do CEO inicial e gera um segredo TOTP para provisionamento em autenticador compativel.
-- Senhas usam hash PBKDF2 SHA-256 e o segredo TOTP fica cifrado com AES-GCM derivado da senha do proprio usuario.
-- A auditoria administrativa registra login, 2FA, acessos ao portal, criacao de contas privilegiadas e alteracoes de configuracao.
-- A implementacao atual e local-first com persistencia remota opcional do cofre via Supabase; a identidade privilegiada ainda nao esta integrada ao Supabase Auth.
-
-## Teste externo
-
-- `npm run preview:public` deixa a plataforma acessivel na LAN.
-- `npm run publish:test` abre um tunel publico via `localhost.run`, usando `ssh`, e grava a URL em `.tools/public-url.txt`.
-- `npm run publish:watch` mantem um supervisor simples para reabrir o tunel caso o processo finalize.
-- `npm run publish:url` mostra a ultima URL publica registrada pelo supervisor.
-- Se o tunel falhar, normalmente faltou internet na maquina ou a conexao SSH de tunel foi encerrada.
-- Para dominio proprio depois, basta apontar para um host/VM e ajustar `VITE_APP_BASE_PATH` se a aplicacao ficar em subpasta.
-- O plano de deploy com Docker + Nginx ficou em `docs/DEPLOY_PRODUCTION.md`.
-
-## Estrutura
-
-- `src/`: aplicacao React
-- `docs/`: guias operacionais e status
-- `reference/`: material legado para consulta
-
-## Design system
-
-- A fundacao visual atual esta documentada em `docs/VISUAL_DESIGN_SYSTEM.md`.
-- Os componentes-base de apresentacao ficam em `src/components/ui`, com destaque para `PageHero` e `MetricTile`.
-- Novas telas devem preferir as classes compartilhadas `app-panel`, `app-panel-muted`, `field` e `btn-*` antes de introduzir estilos ad hoc.
-
-## Limites atuais
-
-- O sync remoto e manual; nao ha colaboracao distribuida em tempo real entre dispositivos.
-- O Supabase opera sem autenticacao de usuario no fluxo atual, entao os slots remotos devem ser tratados como compartilhados.
-- O deploy final ainda depende da escolha de ambiente e pipeline.
+Leia [docs/V1_AUDIT.md](docs/V1_AUDIT.md), [docs/V1_ARCHITECTURE.md](docs/V1_ARCHITECTURE.md) e [docs/V1_TODO.md](docs/V1_TODO.md) para o estado técnico atual.
