@@ -1,9 +1,14 @@
 import { spawn } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { WebSocket } from 'ws'
 
 const port = 47_000 + (process.pid % 1_000)
 const origin = `http://127.0.0.1:${port}`
 let serverOutput = ''
+const dataDirectory = await mkdtemp(join(tmpdir(), 'rpg-lan-smoke-'))
+const dataFile = join(dataDirectory, 'sessions.json')
 
 class JsonClient {
   constructor(socket) {
@@ -47,7 +52,7 @@ class JsonClient {
 }
 
 async function connect() {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`)
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: origin } })
   await new Promise((resolve, reject) => {
     socket.once('open', resolve)
     socket.once('error', reject)
@@ -72,7 +77,7 @@ async function waitForServer() {
 
 const server = spawn(process.execPath, ['./server/lan-server.mjs', '--production'], {
   cwd: new URL('..', import.meta.url),
-  env: { ...process.env, LAN_HOST: '127.0.0.1', LAN_PORT: String(port) },
+  env: { ...process.env, APP_MODE: 'lan', NODE_ENV: 'test', LAN_HOST: '127.0.0.1', LAN_PORT: String(port), LAN_DATA_FILE: dataFile },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 server.stdout.on('data', (chunk) => { serverOutput += String(chunk) })
@@ -187,4 +192,5 @@ try {
     const timer = setTimeout(resolve, 2_000)
     server.once('exit', () => { clearTimeout(timer); resolve() })
   })
+  await rm(dataDirectory, { recursive: true, force: true })
 }

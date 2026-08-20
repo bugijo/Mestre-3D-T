@@ -7,10 +7,15 @@
  */
 
 import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { WebSocket } from 'ws'
 
 const port = 47_100 + (process.pid % 1_000)
 const origin = `http://127.0.0.1:${port}`
+const dataDirectory = await mkdtemp(join(tmpdir(), 'rpg-playtest-'))
+const dataFile = join(dataDirectory, 'sessions.json')
 let serverOutput = ''
 
 class JsonClient {
@@ -53,7 +58,7 @@ class JsonClient {
 }
 
 async function connect() {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`)
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: origin } })
   await new Promise((resolve, reject) => {
     socket.once('open', resolve)
     socket.once('error', reject)
@@ -84,7 +89,7 @@ async function waitForServer() {
 
 const server = spawn(process.execPath, ['./server/lan-server.mjs', '--production'], {
   cwd: new URL('..', import.meta.url),
-  env: { ...process.env, LAN_HOST: '127.0.0.1', LAN_PORT: String(port) },
+  env: { ...process.env, APP_MODE: 'lan', NODE_ENV: 'test', LAN_HOST: '127.0.0.1', LAN_PORT: String(port), LAN_DATA_FILE: dataFile },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 server.stdout.on('data', (chunk) => { serverOutput += String(chunk) })
@@ -463,8 +468,7 @@ try {
   step('Estado persistido')
   // Aguarda o debounce de persistência (150ms) mais margem
   await new Promise((resolve) => setTimeout(resolve, 300))
-  const fs = await import('node:fs/promises')
-  const sessionsData = await fs.readFile(new URL('../.data/lan-sessions.json', import.meta.url), 'utf8').catch(() => null)
+  const sessionsData = await readFile(dataFile, 'utf8').catch(() => null)
   assert(sessionsData, 'Arquivo de sessões não foi persistido')
   const parsed = JSON.parse(sessionsData)
   const ourSession = parsed.find((s) => s.code === ready.code)
@@ -488,4 +492,5 @@ try {
     const timer = setTimeout(resolve, 2_000)
     server.once('exit', () => { clearTimeout(timer); resolve() })
   })
+  await rm(dataDirectory, { recursive: true, force: true })
 }
