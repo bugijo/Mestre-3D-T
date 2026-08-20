@@ -8,6 +8,7 @@
     "dev:public": "node ./node_modules/vite/bin/vite.js --host 0.0.0.0 --port 4173",
     "dev:lan": "node ./server/lan-server.mjs",
     "serve:lan": "node ./server/lan-server.mjs --production",
+    "playtest:lan": "npm run build && npm run serve:lan",
     "dev:online": "APP_MODE=online node ./server/lan-server.mjs",
     "serve:online": "NODE_ENV=production APP_MODE=online node ./server/lan-server.mjs",
     "start": "NODE_ENV=production APP_MODE=online node ./server/lan-server.mjs --production",
