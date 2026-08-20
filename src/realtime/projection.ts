@@ -1,5 +1,6 @@
 import type { AppSnapshot, Character } from '@/domain/models'
 import type { SessionProjection } from './protocol'
+import { readPersistedMapState } from './mapState'
 
 export function sanitizeCharacterForPlayers(character: Character): Character {
   return {
@@ -19,16 +20,6 @@ export function sanitizeSceneForPlayers(scene: AppSnapshot['scenes'][number] | n
     hooks: [],
     triggers: [],
     connections: [],
-  }
-}
-
-function readMapState(sceneId: string | null) {
-  if (!sceneId || typeof window === 'undefined') return undefined
-  try {
-    const raw = window.localStorage.getItem(`map-state:${sceneId}`)
-    return raw ? JSON.parse(raw) : undefined
-  } catch {
-    return undefined
   }
 }
 
@@ -53,7 +44,7 @@ export function createSessionProjection(state: AppSnapshot): SessionProjection {
     combat,
     characters: campaignCharacters,
     audio: state.audio,
-    mapState: readMapState(scene?.id ?? null),
+    mapState: readPersistedMapState(scene?.id ?? null),
     updatedAt: Date.now(),
   }
 }

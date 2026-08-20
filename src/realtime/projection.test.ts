@@ -35,7 +35,10 @@ describe('projeção da sessão presencial', () => {
     snapshot.characters[0].secrets = { master: 'segredo' }
 
     const projection = createSessionProjection(snapshot)
-    expect(projection.mapState).toEqual({ fogEnabled: true, tokens: [{ id: 'token' }] })
+    expect(projection.mapState).toMatchObject({
+      fogEnabled: true,
+      tokens: [{ id: 'token', name: 'Token', x: 0, y: 0 }],
+    })
     expect(projection.characters[0].secrets).toEqual({})
     expect(projection.scene?.hooks).toEqual([])
   })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Backpack, Check, Dice5, Heart, Pause, Play, Radio, ShieldAlert, Sparkles, Swords, Volume2, Wifi, WifiOff, Zap } from 'lucide-react'
 import { useOptionalLiveSession } from '@/realtime/LiveSessionContext'
@@ -158,35 +158,86 @@ function StageFocus({ stage }: { stage: StagePresentation }) {
 
 type PlayerMapState = {
   viewport?: { zoom?: number; offsetX?: number; offsetY?: number }
-  tokens?: Array<{ id: string; name: string; x: number; y: number; scale?: number; imageUri?: string | null }>
+  canvasSize?: { width?: number; height?: number }
+  tokens?: Array<{ id: string; name: string; x: number; y: number; scale?: number; rotation?: number; imageUri?: string | null }>
   fogEnabled?: boolean
   revealedAreas?: Array<{ id: string; x: number; y: number; radius: number }>
 }
 
 function PlayerMapView({ imageUrl, state }: { imageUrl?: string | null; state: unknown }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+  const [imageSize, setImageSize] = useState({ width: 0, height: 0 })
   const map = state && typeof state === 'object' ? state as PlayerMapState : {}
   const viewport = map.viewport ?? {}
-  const zoom = Number(viewport.zoom ?? 1)
-  const offsetX = Number(viewport.offsetX ?? 0)
-  const offsetY = Number(viewport.offsetY ?? 0)
-  const maskId = 'player-map-fog'
+  const zoom = finiteMapNumber(viewport.zoom, 1)
+  const offsetX = finiteMapNumber(viewport.offsetX, 0)
+  const offsetY = finiteMapNumber(viewport.offsetY, 0)
+  const sourceWidth = Math.max(1, finiteMapNumber(map.canvasSize?.width, 1000))
+  const sourceHeight = Math.max(1, finiteMapNumber(map.canvasSize?.height, 700))
+  const fitScale = containerSize.width && containerSize.height
+    ? Math.min(containerSize.width / sourceWidth, containerSize.height / sourceHeight)
+    : 1
+  const maskId = `player-map-fog-${useId().replace(/:/g, '')}`
+
+  useEffect(() => {
+    setImageSize({ width: 0, height: 0 })
+  }, [imageUrl])
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const measure = () => setContainerSize({ width: container.clientWidth, height: container.clientHeight })
+    measure()
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure)
+      observer.observe(container)
+      return () => observer.disconnect()
+    }
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
+
+  const hasImageSize = imageSize.width > 0 && imageSize.height > 0
+  const imageWidth = hasImageSize ? imageSize.width * zoom : sourceWidth
+  const imageHeight = hasImageSize ? imageSize.height * zoom : sourceHeight
+  const imageLeft = hasImageSize ? offsetX + (sourceWidth - imageWidth) / 2 : 0
+  const imageTop = hasImageSize ? offsetY + (sourceHeight - imageHeight) / 2 : 0
+
   return (
-    <div className="absolute inset-0 overflow-hidden bg-black" aria-label="Mapa compartilhado pelo Mestre">
-      {imageUrl ? <img src={imageUrl} alt="Mapa da cena" className="h-full w-full object-contain opacity-85" /> : <div className="h-full w-full bg-[radial-gradient(circle_at_center,#302b27,#0d0c0b)]" />}
-      {(map.tokens ?? []).map((token) => (
-        <div key={token.id} className="absolute z-[1] flex -translate-x-1/2 -translate-y-1/2 flex-col items-center" style={{ left: offsetX + token.x * zoom, top: offsetY + token.y * zoom, transform: `translate(-50%, -50%) scale(${Math.max(0.45, Math.min(2, (token.scale ?? 1) * zoom))})` }}>
-          {token.imageUri ? <img src={token.imageUri} alt="" className="h-11 w-11 rounded-full border-2 border-[#d4b06d] object-cover shadow-lg" /> : <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#d4b06d] bg-[#5f3034] text-sm font-bold text-white shadow-lg">{token.name.slice(0, 1)}</div>}
-          <span className="mt-1 rounded bg-black/80 px-1.5 py-0.5 text-[9px] text-white">{token.name}</span>
-        </div>
-      ))}
-      {map.fogEnabled ? (
-        <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-label="Névoa de guerra">
-          <defs><mask id={maskId}><rect width="1000" height="700" fill="white" />{(map.revealedAreas ?? []).map((area) => <circle key={area.id} cx={offsetX + area.x * zoom} cy={offsetY + area.y * zoom} r={area.radius * zoom} fill="black" />)}</mask></defs>
-          <rect width="1000" height="700" fill="rgba(4,4,4,0.92)" mask={`url(#${maskId})`} />
-        </svg>
-      ) : null}
+    <div ref={containerRef} className="absolute inset-0 overflow-hidden bg-black" aria-label="Mapa compartilhado pelo Mestre">
+      <div
+        className="absolute left-1/2 top-1/2 overflow-hidden"
+        style={{ width: sourceWidth, height: sourceHeight, transform: `translate(-50%, -50%) scale(${fitScale})` }}
+      >
+        {imageUrl ? (
+          <img
+            src={imageUrl}
+            alt="Mapa da cena"
+            className="absolute max-w-none opacity-85"
+            style={{ left: imageLeft, top: imageTop, width: imageWidth, height: imageHeight }}
+            onLoad={(event) => setImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+          />
+        ) : <div className="h-full w-full bg-[radial-gradient(circle_at_center,#302b27,#0d0c0b)]" />}
+        {(map.tokens ?? []).map((token) => (
+          <div key={token.id} className="absolute z-[1] flex flex-col items-center" style={{ left: offsetX + token.x * zoom, top: offsetY + token.y * zoom, transform: `translate(-50%, -50%) rotate(${finiteMapNumber(token.rotation, 0)}deg) scale(${Math.max(0.45, Math.min(2, finiteMapNumber(token.scale, 1) * zoom))})` }}>
+            {token.imageUri ? <img src={token.imageUri} alt="" className="h-11 w-11 rounded-full border-2 border-[#d4b06d] object-cover shadow-lg" /> : <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#d4b06d] bg-[#5f3034] text-sm font-bold text-white shadow-lg">{token.name.slice(0, 1)}</div>}
+            <span className="mt-1 rounded bg-black/80 px-1.5 py-0.5 text-[9px] text-white">{token.name}</span>
+          </div>
+        ))}
+        {map.fogEnabled ? (
+          <svg className="absolute inset-0" width={sourceWidth} height={sourceHeight} viewBox={`0 0 ${sourceWidth} ${sourceHeight}`} aria-label="Névoa de guerra">
+            <defs><mask id={maskId}><rect width={sourceWidth} height={sourceHeight} fill="white" />{(map.revealedAreas ?? []).map((area) => <circle key={area.id} cx={offsetX + area.x * zoom} cy={offsetY + area.y * zoom} r={area.radius * zoom} fill="black" />)}</mask></defs>
+            <rect width={sourceWidth} height={sourceHeight} fill="rgba(4,4,4,0.92)" mask={`url(#${maskId})`} />
+          </svg>
+        ) : null}
+      </div>
     </div>
   )
+}
+
+function finiteMapNumber(value: unknown, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function CombatStatus() {

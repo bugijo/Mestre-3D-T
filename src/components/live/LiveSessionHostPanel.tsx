@@ -6,6 +6,7 @@ import { createSessionProjection } from '@/realtime/projection'
 import { cn } from '@/lib/cn'
 import { safeClipboard } from '@/lib/clipboard'
 import { apiBaseUrl, apiUrl, usesRemoteApi } from '@/config/env'
+import { MAP_STATE_CHANGED_EVENT } from '@/realtime/mapState'
 
 const SYNC_DEBOUNCE_MS = 500
 
@@ -23,12 +24,18 @@ export function LiveSessionHostPanel() {
   const [loginError, setLoginError] = useState<string | null>(null)
   const [loginLoading, setLoginLoading] = useState(false)
   const [signupMode, setSignupMode] = useState(false)
+  const [mapRevision, setMapRevision] = useState(0)
   const processedEvents = useRef(new Set<string>())
   const lastSyncedProjectionRef = useRef<string | null>(null)
-  const pendingSyncRef = useRef(false)
   const campaign = store.state.campaigns.find((entry) => entry.id === store.state.session.activeCampaignId) ?? null
-  const projection = useMemo(() => createSessionProjection(store.state), [store.state])
+  const projection = useMemo(() => createSessionProjection(store.state), [store.state, mapRevision])
   const characters = projection.characters.filter((character) => character.type === 'PLAYER' || character.type === 'COMPANION')
+
+  useEffect(() => {
+    const onMapStateChanged = () => setMapRevision((revision) => revision + 1)
+    window.addEventListener(MAP_STATE_CHANGED_EVENT, onMapStateChanged)
+    return () => window.removeEventListener(MAP_STATE_CHANGED_EVENT, onMapStateChanged)
+  }, [])
 
   useEffect(() => {
     fetch(apiUrl('/api/lan-info'))
@@ -39,21 +46,14 @@ export function LiveSessionHostPanel() {
 
   useEffect(() => {
     if (!live?.isMaster || !live.code || live.connectionStatus !== 'connected') return
-    if (pendingSyncRef.current) return
     const projectionJson = JSON.stringify(projection)
     if (projectionJson === lastSyncedProjectionRef.current) return
-    pendingSyncRef.current = true
     const timeout = window.setTimeout(() => {
-      pendingSyncRef.current = false
-      const currentJson = JSON.stringify(projection)
-      if (currentJson === lastSyncedProjectionRef.current) return
-      lastSyncedProjectionRef.current = currentJson
+      if (projectionJson === lastSyncedProjectionRef.current) return
+      lastSyncedProjectionRef.current = projectionJson
       live.syncProjection(projection)
     }, SYNC_DEBOUNCE_MS)
-    return () => {
-      pendingSyncRef.current = false
-      window.clearTimeout(timeout)
-    }
+    return () => window.clearTimeout(timeout)
   }, [live, projection])
 
   useEffect(() => {

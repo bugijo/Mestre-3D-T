@@ -6,53 +6,16 @@ import { ImageUpload } from '@/components/ui/ImageUpload'
 import { Plus, Minus, RotateCcw, Upload, Download, Layers, Grid, MousePointer2, Eye, EyeOff } from 'lucide-react'
 import { isDndCampaignSystem } from '@/lib/campaignSystems'
 import { createId } from '@/lib/id'
+import {
+  loadMapState,
+  normalizeMapState,
+  saveMapState,
+  type MapState,
+  type MapToken,
+  type MapViewport,
+} from '@/realtime/mapState'
 
-type Viewport = { zoom: number; offsetX: number; offsetY: number }
-type MapToken = {
-  id: string
-  characterId: string
-  name: string
-  kind: Character['type']
-  imageUri: string | null
-  x: number
-  y: number
-  scale: number
-  rotation: number
-}
-
-type RevealedArea = { id: string; x: number; y: number; radius: number }
-
-type MapState = {
-  viewport: Viewport
-  tokens: MapToken[]
-  showGrid: boolean
-  fogEnabled: boolean
-  revealedAreas: RevealedArea[]
-}
-
-function makeKey(sceneId: string) {
-  return `map-state:${sceneId}`
-}
-
-function loadMapState(sceneId: string): MapState {
-  const raw = localStorage.getItem(makeKey(sceneId))
-  if (!raw) return { viewport: { zoom: 1, offsetX: 0, offsetY: 0 }, tokens: [], showGrid: true, fogEnabled: false, revealedAreas: [] }
-  try {
-    const parsed = JSON.parse(raw)
-    if (!parsed.viewport) parsed.viewport = { zoom: 1, offsetX: 0, offsetY: 0 }
-    if (!Array.isArray(parsed.tokens)) parsed.tokens = []
-    if (typeof parsed.showGrid !== 'boolean') parsed.showGrid = true
-    if (typeof parsed.fogEnabled !== 'boolean') parsed.fogEnabled = false
-    if (!Array.isArray(parsed.revealedAreas)) parsed.revealedAreas = []
-    return parsed
-  } catch {
-    return { viewport: { zoom: 1, offsetX: 0, offsetY: 0 }, tokens: [], showGrid: true, fogEnabled: false, revealedAreas: [] }
-  }
-}
-
-function saveMapState(sceneId: string, state: MapState) {
-  localStorage.setItem(makeKey(sceneId), JSON.stringify(state))
-}
+const MAP_SAVE_DEBOUNCE_MS = 120
 
 function createTokenFromCharacter(c: Character, x: number, y: number): MapToken {
   return {
@@ -89,7 +52,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, cell: num
   ctx.restore()
 }
 
-function drawImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, viewport: Viewport, w: number, h: number) {
+function drawImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, viewport: MapViewport, w: number, h: number) {
   const iw = img.naturalWidth * viewport.zoom
   const ih = img.naturalHeight * viewport.zoom
   const x = viewport.offsetX + (w - iw) / 2
@@ -97,7 +60,7 @@ function drawImage(ctx: CanvasRenderingContext2D, img: HTMLImageElement, viewpor
   ctx.drawImage(img, x, y, iw, ih)
 }
 
-function drawToken(ctx: CanvasRenderingContext2D, token: MapToken, viewport: Viewport, sprite: HTMLImageElement | null) {
+function drawToken(ctx: CanvasRenderingContext2D, token: MapToken, viewport: MapViewport, sprite: HTMLImageElement | null) {
   const size = 64 * viewport.zoom * token.scale
   const x = token.x * viewport.zoom + viewport.offsetX
   const y = token.y * viewport.zoom + viewport.offsetY
@@ -117,7 +80,7 @@ function drawToken(ctx: CanvasRenderingContext2D, token: MapToken, viewport: Vie
   ctx.restore()
 }
 
-function hitTestToken(mx: number, my: number, token: MapToken, viewport: Viewport) {
+function hitTestToken(mx: number, my: number, token: MapToken, viewport: MapViewport) {
   const size = 64 * viewport.zoom * token.scale
   const x = token.x * viewport.zoom + viewport.offsetX
   const y = token.y * viewport.zoom + viewport.offsetY
@@ -133,18 +96,14 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [mapImg, setMapImg] = useState<HTMLImageElement | null>(null)
   const [bgImg, setBgImg] = useState<HTMLImageElement | null>(null)
-  const [map, setMap] = useState<MapState>(() => {
-    const saved = loadMapState(scene.id)
-    const hasSaved = !!localStorage.getItem(makeKey(scene.id))
-    if (!hasSaved) {
-      saved.showGrid = isDnd
-    }
-    return saved
-  })
+  const [map, setMap] = useState<MapState>(() => loadMapState(scene.id, isDnd))
+  const latestMapRef = useRef(map)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dragging, setDragging] = useState<{ id: string; ox: number; oy: number } | null>(null)
   const [revealMode, setRevealMode] = useState(false)
-  const sprites = useRef<Record<string, HTMLImageElement>>({})
+  const [canvasRevision, setCanvasRevision] = useState(0)
+  const [spriteRevision, setSpriteRevision] = useState(0)
+  const sprites = useRef<Record<string, { url: string; image: HTMLImageElement }>>({})
   const undoStack = useRef<MapState[]>([])
   const redoStack = useRef<MapState[]>([])
 
@@ -153,9 +112,7 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
   }, [state.characters, scene.npcIds, scene.enemyIds])
 
   useEffect(() => {
-    const next = loadMapState(scene.id)
-    if (!localStorage.getItem(makeKey(scene.id))) next.showGrid = isDnd
-    setMap(next)
+    setMap(loadMapState(scene.id, isDnd))
     setSelectedId(null)
     undoStack.current = []
     redoStack.current = []
@@ -166,11 +123,17 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
     if (!c) return
     const onResize = () => {
       const dpr = window.devicePixelRatio || 1
-      c.width = Math.floor(c.clientWidth * dpr)
-      c.height = Math.floor(c.clientHeight * dpr)
+      const width = Math.max(1, Math.round(c.clientWidth))
+      const height = Math.max(1, Math.round(c.clientHeight))
+      c.width = Math.floor(width * dpr)
+      c.height = Math.floor(height * dpr)
       const ctx = c.getContext('2d')
       if (!ctx) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      setMap((current) => current.canvasSize?.width === width && current.canvasSize.height === height
+        ? current
+        : { ...current, canvasSize: { width, height } })
+      setCanvasRevision((revision) => revision + 1)
     }
     onResize()
     const RO = (window as any).ResizeObserver
@@ -188,8 +151,10 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
   useEffect(() => {
     const load = (url: string | null, setter: (img: HTMLImageElement | null) => void) => {
       if (!url) return setter(null)
+      setter(null)
       const img = new Image()
       img.onload = () => setter(img)
+      img.onerror = () => setter(null)
       img.src = url
     }
     load(scene.mapImageDataUrl, setMapImg)
@@ -198,12 +163,15 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
 
   useEffect(() => {
     for (const t of map.tokens) {
-      if (t.imageUri && !sprites.current[t.id]) {
+      if (t.imageUri && sprites.current[t.id]?.url !== t.imageUri) {
         const img = new Image()
         img.onload = () => {
-          sprites.current[t.id] = img
+          sprites.current[t.id] = { url: t.imageUri!, image: img }
+          setSpriteRevision((revision) => revision + 1)
         }
         img.src = t.imageUri
+      } else if (!t.imageUri) {
+        delete sprites.current[t.id]
       }
     }
   }, [map.tokens])
@@ -213,14 +181,15 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
     if (!c) return
     const ctx = c.getContext('2d')
     if (!ctx) return
-    let raf = 0
-    const render = () => {
-      ctx.clearRect(0, 0, c.width, c.height)
-      if (bgImg) drawImage(ctx, bgImg, map.viewport, c.width, c.height)
-      if (mapImg) drawImage(ctx, mapImg, map.viewport, c.width, c.height)
-      if (map.showGrid) drawGrid(ctx, c.width, c.height, isDnd ? 64 : 48, map.viewport.offsetX, map.viewport.offsetY, map.viewport.zoom)
+    const raf = requestAnimationFrame(() => {
+      const width = c.clientWidth
+      const height = c.clientHeight
+      ctx.clearRect(0, 0, width, height)
+      if (bgImg) drawImage(ctx, bgImg, map.viewport, width, height)
+      if (mapImg) drawImage(ctx, mapImg, map.viewport, width, height)
+      if (map.showGrid) drawGrid(ctx, width, height, isDnd ? 64 : 48, map.viewport.offsetX, map.viewport.offsetY, map.viewport.zoom)
       for (const t of map.tokens) {
-        const sprite = sprites.current[t.id] || null
+        const sprite = sprites.current[t.id]?.image || null
         drawToken(ctx, t, map.viewport, sprite)
         if (selectedId === t.id) {
           ctx.save()
@@ -238,7 +207,7 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
       if (map.fogEnabled) {
         ctx.save()
         ctx.fillStyle = 'rgba(4, 4, 4, 0.88)'
-        ctx.fillRect(0, 0, c.width, c.height)
+        ctx.fillRect(0, 0, width, height)
         ctx.globalCompositeOperation = 'destination-out'
         for (const area of map.revealedAreas) {
           const x = area.x * map.viewport.zoom + map.viewport.offsetX
@@ -259,7 +228,7 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
         ctx.fillStyle = 'rgba(255,255,255,0.6)'
         const cell = (isDnd ? 64 : 48) * map.viewport.zoom
         const x0 = 20
-        const y0 = c.height - 30
+        const y0 = height - 30
         ctx.beginPath()
         ctx.moveTo(x0, y0)
         ctx.lineTo(x0 + cell, y0)
@@ -268,15 +237,19 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
         ctx.fillText('5 ft', x0 + cell + 8, y0 - 4)
         ctx.restore()
       }
-      raf = requestAnimationFrame(render)
-    }
-    raf = requestAnimationFrame(render)
+    })
     return () => cancelAnimationFrame(raf)
-  }, [map.viewport, map.tokens, map.showGrid, map.fogEnabled, map.revealedAreas, mapImg, bgImg, selectedId])
+  }, [map.viewport, map.tokens, map.showGrid, map.fogEnabled, map.revealedAreas, mapImg, bgImg, selectedId, canvasRevision, spriteRevision, isDnd])
 
   useEffect(() => {
-    saveMapState(scene.id, map)
+    latestMapRef.current = map
+    const timeout = window.setTimeout(() => saveMapState(scene.id, map), MAP_SAVE_DEBOUNCE_MS)
+    return () => window.clearTimeout(timeout)
   }, [scene.id, map])
+
+  useEffect(() => () => {
+    saveMapState(scene.id, latestMapRef.current)
+  }, [scene.id])
 
   const snapshot = () => JSON.parse(JSON.stringify(map)) as MapState
   const setWithHistory = (updater: (prev: MapState) => MapState) => {
@@ -294,7 +267,8 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
   }
 
   const onPointerDown = (e: React.PointerEvent) => {
-    const rect = (e.target as HTMLCanvasElement).getBoundingClientRect()
+    const canvas = e.currentTarget as HTMLCanvasElement
+    const rect = canvas.getBoundingClientRect()
     const mx = e.clientX - rect.left
     const my = e.clientY - rect.top
     if (revealMode && map.fogEnabled) {
@@ -303,6 +277,9 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
       setWithHistory((current) => ({ ...current, revealedAreas: [...current.revealedAreas, { id: createId(), x, y, radius: 110 }] }))
       return
     }
+    canvas.setPointerCapture?.(e.pointerId)
+    undoStack.current.push(snapshot())
+    redoStack.current = []
     for (let i = map.tokens.length - 1; i >= 0; i--) {
       const t = map.tokens[i]
       if (hitTestToken(mx, my, t, map.viewport)) {
@@ -317,7 +294,7 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!dragging) return
-    const rect = (e.target as HTMLCanvasElement).getBoundingClientRect()
+    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect()
     const mx = e.clientX - rect.left
     const my = e.clientY - rect.top
     if (dragging.id) {
@@ -332,7 +309,9 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
     }
   }
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent) => {
+    const canvas = e.currentTarget as HTMLCanvasElement
+    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId)
     setDragging(null)
   }
 
@@ -434,7 +413,7 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
       try {
         const loaded = JSON.parse(String(reader.result))
         if (!loaded.viewport || !Array.isArray(loaded.tokens)) return
-        setMap({ viewport: loaded.viewport, tokens: loaded.tokens, showGrid: !!loaded.showGrid, fogEnabled: !!loaded.fogEnabled, revealedAreas: Array.isArray(loaded.revealedAreas) ? loaded.revealedAreas : [] })
+        setMap(normalizeMapState(loaded, isDnd))
       } catch {}
     }
     reader.readAsText(file)
@@ -482,6 +461,7 @@ export function InteractiveMap({ scene }: { scene: Scene }) {
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
             />
           </div>
         </div>
