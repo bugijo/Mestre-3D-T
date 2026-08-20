@@ -4,12 +4,13 @@
  * LAN mode:    flat JSON file at .data/lan-sessions.json
  * ONLINE mode: Supabase (service-role) — live_sessions + session_participants + session_events
  *
- * Safe to fail: Supabase unavailability logs a warning and returns gracefully.
+ * Writes are awaited by the server; failures propagate so callers can report
+ * and retry them instead of silently treating data loss as success.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { getConfig } from './app-config.mjs'
@@ -21,6 +22,13 @@ const DATA_DIR = join(MODULE_DIR, '..', '.data')
 const SESSIONS_FILE = join(DATA_DIR, 'lan-sessions.json')
 
 let _supabase = null
+let lanWriteTail = Promise.resolve()
+const MAX_LAN_FILE_BYTES = 64 * 1024 * 1024
+
+function lanSessionsFile() {
+  const configured = getConfig().lanDataFile
+  return configured ? resolve(configured) : SESSIONS_FILE
+}
 
 function getSupabaseClient(config) {
   if (_supabase) return _supabase
@@ -47,20 +55,84 @@ function toMs(iso) {
 // --- LAN persistence (file) ---
 
 async function loadLanSessions() {
+  const sessionsFile = lanSessionsFile()
+  const backupFile = `${sessionsFile}.bak`
+  const loadFile = async (file) => {
+    const metadata = await stat(file)
+    if (metadata.size > MAX_LAN_FILE_BYTES) throw new Error('arquivo excede o limite de 64 MiB')
+    const raw = await readFile(file, 'utf8')
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) throw new Error('o arquivo nao contem uma lista de sessoes')
+    return parsed
+  }
   try {
-    const raw = await readFile(SESSIONS_FILE, 'utf8')
-    return Array.isArray(JSON.parse(raw)) ? JSON.parse(raw) : []
+    return await loadFile(sessionsFile)
   } catch (error) {
-    if (error?.code !== 'ENOENT') {
-      console.warn('[LAN] Erro ao carregar sessoes do arquivo:', error.message)
+    if (error?.code === 'ENOENT' && !existsSync(backupFile)) return []
+    if (error?.code !== 'ENOENT') console.warn('[LAN] Arquivo principal de sessoes invalido; tentando backup:', error.message)
+    try {
+      return await loadFile(backupFile)
+    } catch (backupError) {
+      if (backupError?.code !== 'ENOENT') console.warn('[LAN] Backup de sessoes também esta invalido:', backupError.message)
+      return []
     }
-    return []
   }
 }
 
 async function saveLanSessions(sessionsArray) {
-  await mkdir(DATA_DIR, { recursive: true })
-  await writeFile(SESSIONS_FILE, JSON.stringify(sessionsArray, null, 2), 'utf8')
+  const sessionsFile = lanSessionsFile()
+  const targetDir = dirname(sessionsFile)
+  const contents = JSON.stringify(sessionsArray, null, 2)
+  if (Buffer.byteLength(contents, 'utf8') > MAX_LAN_FILE_BYTES) throw new Error('persistencia LAN excede o limite de 64 MiB')
+  const operation = lanWriteTail.then(async () => {
+    await mkdir(targetDir, { recursive: true, mode: 0o700 })
+    await chmod(targetDir, 0o700).catch(() => {})
+
+    const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const temporaryFile = `${sessionsFile}.${suffix}.tmp`
+    const backupFile = `${sessionsFile}.bak`
+    const temporaryBackup = `${backupFile}.${suffix}.tmp`
+    let handle = null
+    try {
+      handle = await open(temporaryFile, 'wx', 0o600)
+      await handle.writeFile(contents, 'utf8')
+      await handle.sync()
+      await handle.close()
+      handle = null
+
+      if (existsSync(sessionsFile)) {
+        let currentIsValid = false
+        try {
+          const metadata = await stat(sessionsFile)
+          if (metadata.size <= MAX_LAN_FILE_BYTES) {
+            const current = JSON.parse(await readFile(sessionsFile, 'utf8'))
+            currentIsValid = Array.isArray(current)
+          }
+        } catch {}
+        if (currentIsValid) {
+          await copyFile(sessionsFile, temporaryBackup)
+          await chmod(temporaryBackup, 0o600).catch(() => {})
+          await rename(temporaryBackup, backupFile)
+        }
+      }
+
+      await rename(temporaryFile, sessionsFile)
+      await chmod(sessionsFile, 0o600).catch(() => {})
+    } finally {
+      await handle?.close().catch(() => {})
+      await unlink(temporaryFile).catch(() => {})
+      await unlink(temporaryBackup).catch(() => {})
+    }
+  })
+
+  // Preserve ordering after a failed write while still returning the failure to
+  // the caller that requested that write.
+  lanWriteTail = operation.catch(() => {})
+  return operation
+}
+
+export async function flushPersistence() {
+  await lanWriteTail
 }
 
 // --- ONLINE persistence (Supabase service role) ---
@@ -108,7 +180,7 @@ function eventToDb(sessionCode, ev, seq) {
     id: ev.id,
     session_code: sessionCode,
     action_id: ev.actionId || null,
-    seq: seq ?? null,
+    seq: ev.seq ?? seq ?? null,
     kind: ev.kind || '',
     payload: ev.payload ?? {},
     audience: ev.audience ?? { kind: 'all' },
@@ -129,6 +201,7 @@ function eventFromDb(row) {
     audience: row.audience ?? { kind: 'all' },
     actor: row.actor ?? {},
     createdAt: toMs(row.created_at),
+    seq: row.seq ?? null,
   }
 }
 
@@ -136,6 +209,12 @@ function eventFromDb(row) {
  * Map serialized session to DB live_sessions row.
  */
 function sessionToDb(s) {
+  const stageEnvelope = {
+    __liveStageEnvelope: 1,
+    current: s.stage ?? null,
+    history: Array.isArray(s.stageHistory) ? s.stageHistory.slice(-20) : [],
+    actionIds: Array.isArray(s.actionIds) ? s.actionIds.slice(-5_000) : [],
+  }
   return {
     id: s.id,
     code: s.code,
@@ -147,7 +226,7 @@ function sessionToDb(s) {
     status: s.status || 'active',
     ruleset: s.ruleset || 'ordem-compatible',
     projection: s.projection ?? null,
-    stage: s.stage ?? null,
+    stage: stageEnvelope,
     seq: s.seq ?? 0,
     created_at: toISO(s.createdAt),
     updated_at: toISO(s.updatedAt),
@@ -159,6 +238,7 @@ function sessionToDb(s) {
  * Map DB live_sessions row back to serialized session shape.
  */
 function sessionFromDb(row) {
+  const isStageEnvelope = row.stage?.__liveStageEnvelope === 1
   return {
     id: row.id,
     code: row.code,
@@ -170,13 +250,18 @@ function sessionFromDb(row) {
     status: row.status,
     ruleset: row.ruleset,
     projection: row.projection,
-    stage: row.stage,
+    stage: isStageEnvelope ? row.stage.current ?? null : row.stage,
+    stageHistory: isStageEnvelope
+      ? (Array.isArray(row.stage.history) ? row.stage.history.slice(-20) : [])
+      : (row.stage ? [row.stage] : []),
     seq: row.seq,
     createdAt: toMs(row.created_at),
     updatedAt: toMs(row.updated_at),
     events: [],
     participants: [],
-    actionIds: [],
+    actionIds: isStageEnvelope && Array.isArray(row.stage.actionIds)
+      ? row.stage.actionIds.filter((entry) => typeof entry === 'string').slice(-5_000)
+      : [],
   }
 }
 
@@ -186,7 +271,7 @@ function sessionFromDb(row) {
 async function saveOnlineSession(sessionData) {
   const config = getConfig()
   const supabase = getSupabaseClient(config)
-  if (!supabase) return
+  if (!supabase) throw new Error('Supabase nao configurado para persistencia online')
 
   // --- Upsert live_sessions row ---
   const dbSession = sessionToDb(sessionData)
@@ -195,8 +280,7 @@ async function saveOnlineSession(sessionData) {
     .upsert(dbSession, { onConflict: 'code' })
 
   if (sessionError) {
-    console.warn('[ONLINE] Erro ao upsert live_sessions:', sessionError.message)
-    return
+    throw new Error(`Erro ao salvar live_sessions: ${sessionError.message}`)
   }
 
   // --- Replace participants ---
@@ -208,7 +292,7 @@ async function saveOnlineSession(sessionData) {
       .eq('session_code', sessionData.code)
 
     if (delPartError) {
-      console.warn('[ONLINE] Erro ao limpar participantes:', delPartError.message)
+      throw new Error(`Erro ao limpar participantes: ${delPartError.message}`)
     }
 
     // Insert current participants
@@ -219,7 +303,7 @@ async function saveOnlineSession(sessionData) {
         .insert(dbParticipants)
 
       if (insPartError) {
-        console.warn('[ONLINE] Erro ao inserir participantes:', insPartError.message)
+        throw new Error(`Erro ao inserir participantes: ${insPartError.message}`)
       }
     }
   }
@@ -227,10 +311,12 @@ async function saveOnlineSession(sessionData) {
   // --- Batch insert events (dedup by action_id) ---
   if (Array.isArray(sessionData.events) && sessionData.events.length > 0) {
     // Fetch existing action_ids for this session to avoid duplicates
-    const { data: existingEvents } = await supabase
+    const { data: existingEvents, error: existingEventsError } = await supabase
       .from('session_events')
       .select('action_id')
       .eq('session_code', sessionData.code)
+
+    if (existingEventsError) throw new Error(`Erro ao consultar eventos: ${existingEventsError.message}`)
 
     const existingActionIds = new Set((existingEvents || []).map((e) => e.action_id).filter(Boolean))
 
@@ -248,7 +334,7 @@ async function saveOnlineSession(sessionData) {
           .insert(dbEvents)
 
         if (evError) {
-          console.warn('[ONLINE] Erro ao inserir eventos (chunk):', evError.message)
+          throw new Error(`Erro ao inserir eventos: ${evError.message}`)
         }
       }
     }
@@ -301,7 +387,7 @@ async function loadOnlineSessions() {
     session.events = hydratedEvents
 
     // Reconstruct actionIds from events
-    const actionIds = new Set()
+    const actionIds = new Set(session.actionIds || [])
     for (const ev of hydratedEvents) {
       if (ev.actionId) actionIds.add(ev.actionId)
     }
@@ -422,21 +508,12 @@ export async function saveSession(sessionData) {
   if (!config.isOnline) {
     // LAN mode — sessionData is an array of all sessions
     if (!Array.isArray(sessionData)) return
-    try {
-      await saveLanSessions(sessionData)
-    } catch (error) {
-      console.error('[LAN] Falha ao persistir sessoes:', error.message)
-    }
-    return
+    return saveLanSessions(sessionData)
   }
 
   // ONLINE mode — sessionData is a single session object
   if (!sessionData || typeof sessionData !== 'object' || Array.isArray(sessionData)) return
-  try {
-    await saveOnlineSession(sessionData)
-  } catch (error) {
-    console.warn('[ONLINE] Falha ao persistir sessao:', error.message)
-  }
+  return saveOnlineSession(sessionData)
 }
 
 /**

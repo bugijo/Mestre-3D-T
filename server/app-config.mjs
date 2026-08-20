@@ -23,6 +23,8 @@ export function getConfig() {
     supabaseUrl: process.env.SUPABASE_URL || '',
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || '',
+    lanDataFile: process.env.LAN_DATA_FILE || '',
+    enablePersistEndpoint: process.env.ENABLE_PERSIST_ENDPOINT === 'true',
     isOnline,
     nodeEnv: process.env.NODE_ENV || 'development',
   }
