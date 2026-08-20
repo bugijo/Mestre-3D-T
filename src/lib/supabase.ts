@@ -1,14 +1,15 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 import type { AppSnapshot } from '@/domain/models'
-import { normalizeAdminVaultState, type AdminVaultState } from '@/lib/adminSecurity'
+import type { AdminVaultState } from '@/lib/adminSecurity'
 import { withTimeout } from '@/lib/async'
-import { logError, logInfo } from '@/lib/logger'
-import { normalizeSnapshot, sanitizeSyncSlot } from '@/lib/snapshot'
+import { logError } from '@/lib/logger'
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
 const REQUEST_TIMEOUT_MS = 8000
 const HEALTH_CACHE_TTL_MS = 30_000
+export const REMOTE_SYNC_DISABLED_MESSAGE =
+  'Sincronizacao remota desativada por seguranca; use exportacao e importacao local.'
 
 let clientInstance: SupabaseClient | null = null
 let cachedHealth: { timestamp: number; result: Result<{ service: 'supabase'; reachable: boolean }> } | null = null
@@ -22,10 +23,6 @@ function resolveEnv() {
 
 function resolveSnapshotTable() {
   return resolveEnv().table || 'mestre_snapshots'
-}
-
-function resolveAdminVaultTable() {
-  return (import.meta.env.VITE_SUPABASE_ADMIN_TABLE as string | undefined) || 'mestre_admin_vaults'
 }
 
 function requireClient(): SupabaseClient {
@@ -212,70 +209,18 @@ export async function deleteNpc(id: number): Promise<Result<{ id: number }>> {
   })
 }
 
-export async function uploadSnapshot(slot: string, snapshot: AppSnapshot): Promise<Result<DbSnapshotRow>> {
-  return safely('supabase:upload-snapshot', async () => {
-    const client = requireClient()
-    const normalizedSlot = sanitizeSyncSlot(slot)
-    const payload = {
-      slot: normalizedSlot,
-      payload: normalizeSnapshot(snapshot),
-      updated_at: new Date().toISOString(),
-    }
-    const { data, error } = await runTimed<any>(
-      'supabase.uploadSnapshot',
-      client.from(resolveSnapshotTable()).upsert(payload, { onConflict: 'slot' }).select('*').single(),
-    )
-    if (error) return { ok: false, error: error.message }
-    logInfo('supabase:upload-snapshot', 'Snapshot remoto atualizado', { slot: normalizedSlot })
-    return { ok: true, data: data as DbSnapshotRow }
-  })
+export async function uploadSnapshot(_slot: string, _snapshot: AppSnapshot): Promise<Result<DbSnapshotRow>> {
+  return { ok: false, error: REMOTE_SYNC_DISABLED_MESSAGE }
 }
 
-export async function downloadSnapshot(slot: string): Promise<Result<AppSnapshot>> {
-  return safely('supabase:download-snapshot', async () => {
-    const client = requireClient()
-    const normalizedSlot = sanitizeSyncSlot(slot)
-    const { data, error } = await runTimed<any>(
-      'supabase.downloadSnapshot',
-      client.from(resolveSnapshotTable()).select('*').eq('slot', normalizedSlot).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-    )
-    if (error) return { ok: false, error: error.message }
-    if (!data?.payload) return { ok: false, error: 'Nenhum snapshot encontrado para este slot' }
-    logInfo('supabase:download-snapshot', 'Snapshot remoto carregado', { slot: normalizedSlot })
-    return { ok: true, data: normalizeSnapshot(data.payload as AppSnapshot) }
-  })
+export async function downloadSnapshot(_slot: string): Promise<Result<AppSnapshot>> {
+  return { ok: false, error: REMOTE_SYNC_DISABLED_MESSAGE }
 }
 
-export async function uploadAdminVault(slot: string, vault: AdminVaultState): Promise<Result<DbAdminVaultRow>> {
-  return safely('supabase:upload-admin-vault', async () => {
-    const client = requireClient()
-    const normalizedSlot = sanitizeSyncSlot(slot)
-    const payload = {
-      slot: normalizedSlot,
-      payload: normalizeAdminVaultState(vault),
-      updated_at: new Date().toISOString(),
-    }
-    const { data, error } = await runTimed<any>(
-      'supabase.uploadAdminVault',
-      client.from(resolveAdminVaultTable()).upsert(payload, { onConflict: 'slot' }).select('*').single(),
-    )
-    if (error) return { ok: false, error: error.message }
-    logInfo('supabase:upload-admin-vault', 'Cofre admin remoto atualizado', { slot: normalizedSlot })
-    return { ok: true, data: data as DbAdminVaultRow }
-  })
+export async function uploadAdminVault(_slot: string, _vault: AdminVaultState): Promise<Result<DbAdminVaultRow>> {
+  return { ok: false, error: REMOTE_SYNC_DISABLED_MESSAGE }
 }
 
-export async function downloadAdminVault(slot: string): Promise<Result<AdminVaultState>> {
-  return safely('supabase:download-admin-vault', async () => {
-    const client = requireClient()
-    const normalizedSlot = sanitizeSyncSlot(slot)
-    const { data, error } = await runTimed<any>(
-      'supabase.downloadAdminVault',
-      client.from(resolveAdminVaultTable()).select('*').eq('slot', normalizedSlot).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-    )
-    if (error) return { ok: false, error: error.message }
-    if (!data?.payload) return { ok: false, error: 'Nenhum cofre administrativo encontrado para este slot' }
-    logInfo('supabase:download-admin-vault', 'Cofre admin remoto carregado', { slot: normalizedSlot })
-    return { ok: true, data: normalizeAdminVaultState(data.payload as AdminVaultState) }
-  })
+export async function downloadAdminVault(_slot: string): Promise<Result<AdminVaultState>> {
+  return { ok: false, error: REMOTE_SYNC_DISABLED_MESSAGE }
 }

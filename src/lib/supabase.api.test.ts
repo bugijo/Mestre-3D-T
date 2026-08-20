@@ -80,7 +80,7 @@ describe('Supabase API wrappers (degrade graciosamente sem backend)', () => {
     expect(removedNpc.ok).toBe(false)
   })
 
-  it('retorna erro controlado para upload/download de snapshot e cofre admin sem backend', async () => {
+  it('bloqueia sync remoto legado de snapshot e cofre antes de acessar a rede', async () => {
     const snapshot = createDefaultSnapshot()
     const adminVault = createEmptyAdminVault()
     const uploadResult = await uploadSnapshot('mesa-qa', snapshot)
@@ -92,5 +92,6 @@ describe('Supabase API wrappers (degrade graciosamente sem backend)', () => {
     expect(downloadResult.ok).toBe(false)
     expect(uploadAdminResult.ok).toBe(false)
     expect(downloadAdminResult.ok).toBe(false)
+    expect('error' in uploadResult && uploadResult.error).toMatch(/desativada por seguranca/i)
   })
 })

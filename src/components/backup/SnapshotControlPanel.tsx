@@ -1,22 +1,13 @@
 import { useMemo, useState } from 'react'
-import { Copy, Download, RefreshCcw, Upload, Wifi, WifiOff } from 'lucide-react'
-import { downloadSnapshot, healthCheck, uploadSnapshot } from '@/lib/supabase'
+import { Copy, Download, ShieldAlert, Upload } from 'lucide-react'
 import { useAppStore } from '@/store/AppStore'
-import { isAppSnapshot, normalizeSnapshot, sanitizeSyncSlot } from '@/lib/snapshot'
+import { isAppSnapshot, normalizeSnapshot } from '@/lib/snapshot'
 import { logError, logInfo } from '@/lib/logger'
 import { safeClipboard } from '@/lib/clipboard'
 
 export function SnapshotControlPanel() {
   const { state, replaceSnapshot } = useAppStore()
-  const [status, setStatus] = useState<{ loading: boolean; ok: boolean | null; message: string }>({
-    loading: false,
-    ok: null,
-    message: 'Integracao nao verificada.',
-  })
   const [feedback, setFeedback] = useState('')
-  const [slot, setSlot] = useState('default')
-  const [remoteAction, setRemoteAction] = useState<'upload' | 'download' | null>(null)
-  const [remoteSyncAt, setRemoteSyncAt] = useState<string | null>(null)
 
   const summary = useMemo(
     () => ({
@@ -28,8 +19,6 @@ export function SnapshotControlPanel() {
     }),
     [state],
   )
-
-  const normalizedSlot = sanitizeSyncSlot(slot)
 
   const exportSnapshot = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
@@ -73,59 +62,13 @@ export function SnapshotControlPanel() {
     }
   }
 
-  const checkCloud = async () => {
-    setStatus({ loading: true, ok: null, message: 'Verificando Supabase...' })
-    const result = await healthCheck(true)
-    if (result.ok) {
-      setStatus({ loading: false, ok: true, message: 'Supabase acessivel.' })
-      return
-    }
-    setStatus({ loading: false, ok: false, message: result.error })
-  }
-
-  const handleRemoteUpload = async () => {
-    setRemoteAction('upload')
-    const result = await uploadSnapshot(normalizedSlot, state)
-    if (result.ok) {
-      setRemoteSyncAt(result.data.updated_at)
-      setFeedback(`Snapshot enviado para o slot "${normalizedSlot}".`)
-      setStatus({ loading: false, ok: true, message: 'Supabase acessivel.' })
-    } else {
-      setFeedback(`Falha no envio remoto: ${result.error}`)
-      setStatus({ loading: false, ok: false, message: result.error })
-    }
-    setRemoteAction(null)
-  }
-
-  const handleRemoteDownload = async () => {
-    setRemoteAction('download')
-    const result = await downloadSnapshot(normalizedSlot)
-    if (result.ok) {
-      replaceSnapshot(result.data)
-      setRemoteSyncAt(new Date().toISOString())
-      setFeedback(`Snapshot do slot "${normalizedSlot}" restaurado da nuvem.`)
-      setStatus({ loading: false, ok: true, message: 'Supabase acessivel.' })
-    } else {
-      setFeedback(`Falha no download remoto: ${result.error}`)
-      setStatus({ loading: false, ok: false, message: result.error })
-    }
-    setRemoteAction(null)
-  }
-
   return (
     <section className="rounded-3xl border border-white/10 bg-white/5 p-5">
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h3 className="text-sm font-bold uppercase tracking-[0.24em] text-white">Backup da Mesa</h3>
-          <p className="mt-1 text-sm text-text-muted">Exporte, restaure ou valide o sync opcional com a nuvem.</p>
+          <p className="mt-1 text-sm text-text-muted">Exporte ou restaure um snapshot local da mesa.</p>
         </div>
-        <button
-          onClick={checkCloud}
-          className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white transition hover:bg-black/30"
-        >
-          <RefreshCcw size={14} className={status.loading ? 'animate-spin' : ''} />
-          Validar cloud
-        </button>
       </div>
 
       <div className="mb-4 grid gap-3 md:grid-cols-5">
@@ -136,43 +79,9 @@ export function SnapshotControlPanel() {
         <SummaryPill label="Notas" value={summary.notes} />
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm">
-        {status.ok === true ? <Wifi size={15} className="text-primary" /> : <WifiOff size={15} className="text-amber-300" />}
-        <span className="text-white">{status.message}</span>
-      </div>
-
-      <div className="mb-4 rounded-2xl border border-white/10 bg-black/20 p-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-end">
-          <label className="flex-1">
-            <span className="mb-2 block text-[11px] uppercase tracking-[0.18em] text-text-muted">Slot remoto</span>
-            <input
-              value={slot}
-              onChange={(event) => setSlot(event.target.value)}
-              placeholder="default"
-              className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none transition focus:border-accent/50"
-            />
-          </label>
-          <button
-            onClick={handleRemoteUpload}
-            disabled={remoteAction !== null}
-            className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-2 text-sm text-white transition hover:bg-black/30 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Upload size={14} />
-            {remoteAction === 'upload' ? 'Enviando...' : 'Enviar para nuvem'}
-          </button>
-          <button
-            onClick={handleRemoteDownload}
-            disabled={remoteAction !== null}
-            className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-2 text-sm text-white transition hover:bg-black/30 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Download size={14} />
-            {remoteAction === 'download' ? 'Baixando...' : 'Baixar da nuvem'}
-          </button>
-        </div>
-        <p className="mt-3 text-xs text-text-muted">
-          Slot ativo: <span className="text-white">{normalizedSlot}</span>
-          {remoteSyncAt ? ` • ultimo sync ${new Date(remoteSyncAt).toLocaleString('pt-BR')}` : ' • nenhum sync remoto nesta sessao'}
-        </p>
+      <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-300/25 bg-amber-300/10 px-4 py-3 text-sm text-amber-100" role="status">
+        <ShieldAlert size={17} className="mt-0.5 shrink-0" />
+        <span>O sync remoto legado por slot foi desativado por segurança. Backups locais continuam disponíveis abaixo.</span>
       </div>
 
       <div className="flex flex-wrap gap-3">

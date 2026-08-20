@@ -39,11 +39,45 @@ CREATE TABLE IF NOT EXISTS npcs (
 
 CREATE TABLE IF NOT EXISTS mestre_snapshots (
   id BIGSERIAL PRIMARY KEY,
-  slot TEXT NOT NULL UNIQUE,
+  owner_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,
+  slot TEXT NOT NULL,
   payload JSONB NOT NULL,
   created_at TIMESTAMP DEFAULT NOW(),
-  updated_at TIMESTAMP DEFAULT NOW()
+  updated_at TIMESTAMP DEFAULT NOW(),
+  UNIQUE (owner_id, slot)
 );
+
+-- Migração segura para instalações legadas. Linhas antigas ficam sem owner_id
+-- e, portanto, inacessíveis pelas políticas abaixo até revisão manual.
+ALTER TABLE mestre_snapshots
+  ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES auth.users ON DELETE CASCADE;
+ALTER TABLE mestre_snapshots
+  ALTER COLUMN owner_id SET DEFAULT auth.uid();
+ALTER TABLE mestre_snapshots
+  DROP CONSTRAINT IF EXISTS mestre_snapshots_slot_key;
+
+CREATE UNIQUE INDEX IF NOT EXISTS mestre_snapshots_owner_slot_idx
+  ON mestre_snapshots(owner_id, slot);
+
+CREATE TABLE IF NOT EXISTS mestre_admin_vaults (
+  id BIGSERIAL PRIMARY KEY,
+  owner_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,
+  slot TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW(),
+  UNIQUE (owner_id, slot)
+);
+
+ALTER TABLE mestre_admin_vaults
+  ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES auth.users ON DELETE CASCADE;
+ALTER TABLE mestre_admin_vaults
+  ALTER COLUMN owner_id SET DEFAULT auth.uid();
+ALTER TABLE mestre_admin_vaults
+  DROP CONSTRAINT IF EXISTS mestre_admin_vaults_slot_key;
+
+CREATE UNIQUE INDEX IF NOT EXISTS mestre_admin_vaults_owner_slot_idx
+  ON mestre_admin_vaults(owner_id, slot);
 
 -- 2. CRIAR INDEXES
 -- =====================================================
@@ -53,6 +87,7 @@ CREATE INDEX IF NOT EXISTS campaigns_created_at_idx ON campaigns(created_at DESC
 CREATE INDEX IF NOT EXISTS npcs_user_id_idx ON npcs(user_id);
 CREATE INDEX IF NOT EXISTS npcs_campaign_id_idx ON npcs(campaign_id);
 CREATE INDEX IF NOT EXISTS mestre_snapshots_updated_at_idx ON mestre_snapshots(updated_at DESC);
+CREATE INDEX IF NOT EXISTS mestre_admin_vaults_updated_at_idx ON mestre_admin_vaults(updated_at DESC);
 
 -- 3. HABILITAR ROW LEVEL SECURITY
 -- =====================================================
@@ -60,6 +95,7 @@ CREATE INDEX IF NOT EXISTS mestre_snapshots_updated_at_idx ON mestre_snapshots(u
 ALTER TABLE campaigns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE npcs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mestre_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mestre_admin_vaults ENABLE ROW LEVEL SECURITY;
 
 -- 4. CRIAR POLICIES - CAMPAIGNS
 -- =====================================================
@@ -121,20 +157,42 @@ DROP POLICY IF EXISTS "mestre_snapshots_delete_policy" ON mestre_snapshots;
 
 CREATE POLICY "mestre_snapshots_select_policy"
   ON mestre_snapshots FOR SELECT
-  USING (true);
+  USING (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
 
 CREATE POLICY "mestre_snapshots_insert_policy"
   ON mestre_snapshots FOR INSERT
-  WITH CHECK (true);
+  WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
 
 CREATE POLICY "mestre_snapshots_update_policy"
   ON mestre_snapshots FOR UPDATE
-  USING (true)
-  WITH CHECK (true);
+  USING (auth.uid() IS NOT NULL AND auth.uid() = owner_id)
+  WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
 
 CREATE POLICY "mestre_snapshots_delete_policy"
   ON mestre_snapshots FOR DELETE
-  USING (true);
+  USING (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
+
+DROP POLICY IF EXISTS "mestre_admin_vaults_select_policy" ON mestre_admin_vaults;
+DROP POLICY IF EXISTS "mestre_admin_vaults_insert_policy" ON mestre_admin_vaults;
+DROP POLICY IF EXISTS "mestre_admin_vaults_update_policy" ON mestre_admin_vaults;
+DROP POLICY IF EXISTS "mestre_admin_vaults_delete_policy" ON mestre_admin_vaults;
+
+CREATE POLICY "mestre_admin_vaults_select_policy"
+  ON mestre_admin_vaults FOR SELECT
+  USING (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
+
+CREATE POLICY "mestre_admin_vaults_insert_policy"
+  ON mestre_admin_vaults FOR INSERT
+  WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
+
+CREATE POLICY "mestre_admin_vaults_update_policy"
+  ON mestre_admin_vaults FOR UPDATE
+  USING (auth.uid() IS NOT NULL AND auth.uid() = owner_id)
+  WITH CHECK (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
+
+CREATE POLICY "mestre_admin_vaults_delete_policy"
+  ON mestre_admin_vaults FOR DELETE
+  USING (auth.uid() IS NOT NULL AND auth.uid() = owner_id);
 
 -- 7. TRIGGER DE UPDATED_AT
 -- =====================================================
@@ -165,13 +223,19 @@ BEFORE UPDATE ON mestre_snapshots
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
+DROP TRIGGER IF EXISTS mestre_admin_vaults_set_updated_at ON mestre_admin_vaults;
+CREATE TRIGGER mestre_admin_vaults_set_updated_at
+BEFORE UPDATE ON mestre_admin_vaults
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
 -- =====================================================
 -- SETUP COMPLETO! ✅
 -- 
 -- Próximo passo:
 -- 1. Copiar Project URL + anon key
 -- 2. Definir VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY e VITE_SUPABASE_TABLE
--- 3. Rodar npm run dev, abrir Dashboard e testar upload/download do slot remoto
--- Observacao: sem login Supabase, o sync remoto funciona por "slot" publico.
--- Use nomes de slot dificilmente adivinhaveis se for compartilhar snapshots reais.
+-- 3. Revisar/migrar linhas legadas sem owner_id antes de qualquer sync remoto.
+-- O frontend mantém o sync remoto desativado até a integração autenticada ser
+-- revalidada. Slots não são segredos e nunca substituem autenticação/RLS.
 -- =====================================================
