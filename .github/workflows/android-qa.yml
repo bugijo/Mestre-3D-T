@@ -3,6 +3,8 @@ name: Android QA — Firebase Test Lab
 on:
   push:
     branches: ["mobile-alpha"]
+  pull_request:
+    branches: ["mobile-alpha"]
   workflow_dispatch:
 
 jobs:
@@ -58,6 +60,12 @@ jobs:
       - name: Capacitor sync Android
         run: npx cap sync android
 
+      - name: Run Android unit tests
+        run: ./android/gradlew -p android testDebugUnitTest --no-daemon
+
+      - name: Run Android lint
+        run: ./android/gradlew -p android lintDebug --no-daemon
+
       - name: Build debug APK
         run: |
           cd android
@@ -76,21 +84,21 @@ jobs:
 
       # Firebase Test Lab steps - only run if FIREBASE_TEST_LAB_KEY secret is configured
       - name: Authenticate to Google Cloud
-        if: env.FIREBASE_TEST_LAB_KEY != ''
+        if: github.event_name == 'workflow_dispatch' && env.FIREBASE_TEST_LAB_KEY != ''
         uses: google-github-actions/auth@v2
         with:
           project_id: rpg-alpha-qa
           credentials_json: ${{ secrets.FIREBASE_TEST_LAB_KEY }}
 
       - name: Setup gcloud CLI
-        if: env.FIREBASE_TEST_LAB_KEY != ''
+        if: github.event_name == 'workflow_dispatch' && env.FIREBASE_TEST_LAB_KEY != ''
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: rpg-alpha-qa
           install_components: 'firebase-test-lab'
 
       - name: Run Firebase Test Lab Robo Test (single device first)
-        if: env.FIREBASE_TEST_LAB_KEY != ''
+        if: github.event_name == 'workflow_dispatch' && env.FIREBASE_TEST_LAB_KEY != ''
         run: |
           gcloud firebase test android run \
             --type robo \
@@ -104,7 +112,7 @@ jobs:
           FIREBASE_TEST_LAB_KEY: ${{ secrets.FIREBASE_TEST_LAB_KEY }}
 
       - name: Download Test Lab results
-        if: env.FIREBASE_TEST_LAB_KEY != ''
+        if: github.event_name == 'workflow_dispatch' && env.FIREBASE_TEST_LAB_KEY != ''
         run: |
           # Find the test matrix ID
           MATRIX_ID=$(gcloud firebase test android list --project rpg-alpha-qa --limit=1 --format="value(testMatrixId)")
