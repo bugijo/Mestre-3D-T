@@ -1,479 +1,241 @@
-# Ruleset Architecture — Multi-Ruleset para Dungeon Keeper V1
+# Arquitetura de rulesets
 
-> Documentação da arquitetura de rulesets.  
-> Estado: **implementado e validado** com `ordem-compatible` (V1).  
-> Preparado para: `dnd5e`, `3det-victory`, `custom`.
+> Estado do código em 2026-08-19. O contrato é multi-ruleset, mas somente `ordem-compatible` possui implementação registrada e fluxo end-to-end.
 
----
+## Estado de suporte
 
-## Princípios
+| ID | Contrato/tipos | Registrado em `registry.ts` | Fluxo `Ruleset` end-to-end |
+|---|---:|---:|---:|
+| `ordem-compatible` | Sim | Sim | Sim |
+| `dnd5e` | Sim | Não | Não |
+| `3det-victory` | Sim | Não | Não |
+| `custom` | Sim | Não | Não |
 
-1. **Isolamento total** — Regras **nunca** em componentes React. Apenas em `src/rulesets/`.
-2. **Registry único** — `RulesetRegistry` é a fonte da verdade; `getRuleset(id)` retorna o ruleset ativo.
-3. **Capabilities** — Ligam/desligam features por ruleset (IA, ficha custom, conteúdo comercial, importação).
-4. **Tema por ruleset** — Visual radicalmente diferente via `ThemeDefinition` + CSS variables.
-5. **Extensibilidade** — Novos rulesets = novo arquivo em `src/rulesets/` + registro no registry.
+D&D 5e e 3DeT Victory possuem campos de modelo, builders e adapters legados em partes da aplicação. Isso não equivale a uma implementação da interface `Ruleset`: não há arquivos de ruleset registrados para esses sistemas, e `custom` também não possui engine.
 
----
+## Objetivo e limite atual
 
-## Estrutura de Arquivos
+A camada em `src/rulesets/` centraliza metadados e operações específicas do sistema:
 
-```
-src/rulesets/
-├── types.ts              # Tipos canônicos (exportados para domain, UI, server)
-├── registry.ts           # Registry + getRuleset() + listRulesets()
-├── ordemCompatible.ts    # V1: Protocolo Paranormal (implementado)
-├── dnd5e.ts              # Futuro: D&D 5e (stub)
-├── 3det-victory.ts       # Futuro: 3DeT Victory (stub)
-└── custom.ts             # Futuro: Ruleset customizado (stub)
-```
+- schema de identidade, atributos, recursos e perícias;
+- categorias de item e condições;
+- metadados de combate e progressão;
+- rolagem de dados;
+- tema e capabilities.
 
----
+O isolamento ainda não é total. Combate, inventário, progressão e vários formulários conservam estruturas genéricas ou legadas no `AppStore` e em componentes React. Portanto, o princípio “toda regra vive no Ruleset” é uma direção arquitetural, não uma propriedade já satisfeita por todo o código.
 
-## Tipos Canônicos (`types.ts`)
+## Contrato implementado
 
-### RulesetId
-```typescript
-type RulesetId = 'ordem-compatible' | 'dnd5e' | '3det-victory' | 'custom'
-```
+`src/rulesets/types.ts` define:
 
-### RulesetCapability
-```typescript
-type RulesetCapability = {
-  aiGenerationAllowed: boolean      // Retrato por IA, geração de conteúdo
-  customSheetAllowed: boolean       // Ficha livre (veteranos) vs guiada
-  commercialContentAllowed: boolean // Conteúdo oficial licenciado
-  characterImportAllowed: boolean   // Importar imagem/PDF/arquivo
-}
-```
+| Tipo | Responsabilidade |
+|---|---|
+| `RulesetId` | União dos quatro IDs planejados |
+| `CharacterSchema` | `identityFields`, `attributes`, `resources` e `skills` |
+| `ItemDefinition` | Categorias e suporte a quantidade/peso |
+| `ConditionDefinition` | Catálogo de condições |
+| `DiceRules` | Expressão padrão e função `roll(request, random?)` |
+| `CombatRules` | Atributo de iniciativa, grid e turnos |
+| `ProgressionRules` | Label, mínimo, máximo e valor inicial |
+| `ThemeDefinition` | Identidade e paleta declarativas |
+| `RulesetCapability` | Flags de IA, ficha livre, conteúdo comercial e importação |
+| `Ruleset` | Agregado de todos os contratos anteriores |
 
-### CharacterSchema
-```typescript
-type CharacterSchema = {
-  identityFields: Array<{ id: string; label: string; required: boolean }>
-  attributes: AttributeDefinition[]
-  resources: ResourceDefinition[]
-  skills: SkillDefinition[]
-}
-```
+### Dados
 
-### AttributeDefinition
-```typescript
-type AttributeDefinition = {
-  id: string
-  label: string
-  shortLabel: string        // Ex: "AGI", "FOR", "STR"
-  description: string
-  min: number
-  max: number
-  defaultValue: number
-}
-```
-
-### ResourceDefinition
-```typescript
-type ResourceDefinition = {
-  id: string
-  label: string
-  shortLabel: string        // Ex: "PV", "PE", "SAN", "HP", "MP"
-  color: string             // Hex para UI (barra de recurso)
-  derivedFrom?: string      // AttributeId de onde deriva (opcional)
-}
-```
-
-### SkillDefinition
-```typescript
-type SkillDefinition = {
-  id: string
-  label: string
-  attributeId: string       // Referência a AttributeDefinition.id
-  description: string
-}
-```
-
-### ItemDefinition
-```typescript
-type ItemDefinition = {
-  categories: Array<{ id: string; label: string }>
-  supportsQuantity: boolean
-  supportsWeight: boolean
-}
-```
-
-### ConditionDefinition
-```typescript
-type ConditionDefinition = {
-  id: string
-  label: string
-  description: string
-}
-```
-
-### DiceRules
-```typescript
+```ts
 type DiceRequest = {
-  expression?: string       // Ex: "2d20kh1+3"
-  attributeId?: string      // Atributo rolado
-  attributeValue?: number   // Valor do atributo (para calcular qtd dados)
-  bonus?: number            // Bônus/plano
-  difficulty?: number       // CD/Dificuldade
+  expression?: string
+  attributeId?: string
+  attributeValue?: number
+  bonus?: number
+  difficulty?: number
 }
 
 type DiceResult = {
   expression: string
-  rolls: number[]           // Todos os dados rolados
-  kept: number[]            // Dados mantidos (após keep highest/lowest)
-  total: number             // Soma final + bônus
+  rolls: number[]
+  kept: number[]
+  total: number
   outcome?: 'critical' | 'success' | 'failure' | 'fumble'
 }
-
-type DiceRules = {
-  defaultExpression: string // Ex: "1d20kh1"
-  roll: (request: DiceRequest, random?: () => number) => DiceResult
-}
 ```
 
-### CombatRules
-```typescript
-type CombatRules = {
-  initiativeAttributeId: string  // Atributo para iniciativa
-  supportsGrid: boolean          // Mapa tático com grid
-  turnBased: boolean             // Turn-based vs tempo real
-}
-```
+O parâmetro `random` torna a função de rolagem determinística quando o chamador injeta uma fonte controlada. O contrato não modela ainda dados de dano, rolagens opostas, vantagem/desvantagem genérica ou parsing arbitrário de expressões.
 
-### ProgressionRules
-```typescript
-type ProgressionRules = {
-  label: string       // Ex: "Exposição", "Nível", "XP"
-  min: number
-  max: number
-  defaultValue: number
-}
-```
+## Registry real
 
-### ThemeDefinition
-```typescript
-type ThemeDefinition = {
-  id: string              // Ex: 'paranormal-dossier', 'dnd5e-classic'
-  label: string           // Nome amigável
-  className: string       // Classe CSS no <html> (ex: 'theme-paranormal')
-  colors: {
-    background: string    // Fundo principal
-    surface: string       // Cards, modais, painéis
-    primary: string       // Cor principal (botões, links)
-    accent: string        // Destaque secundário
-    text: string          // Texto principal
-  }
-}
-```
+`src/rulesets/registry.ts` inicia com um único item:
 
-### Ruleset (Aggregate)
-```typescript
-type Ruleset = {
-  id: RulesetId
-  name: string            // Nome completo
-  shortName: string       // Abreviação (ex: "Paranormal", "5e")
-  description: string
-  capabilities: RulesetCapability
-  character: CharacterSchema
-  items: ItemDefinition
-  conditions: ConditionDefinition[]
-  combat: CombatRules
-  dice: DiceRules
-  progression: ProgressionRules
-  theme: ThemeDefinition
-}
-```
-
----
-
-## Registry (`registry.ts`)
-
-```typescript
-import type { Ruleset, RulesetId } from './types'
-import { ordemCompatibleRuleset } from './ordemCompatible'
-
+```ts
 const registry = new Map<RulesetId, Ruleset>([
-  ['ordem-compatible', ordemCompatibleRuleset],
-  // Futuro: ['dnd5e', dnd5eRuleset],
-  // Futuro: ['3det-victory', d3etVictoryRuleset],
-  // Futuro: ['custom', customRuleset],
+  [ordemCompatibleRuleset.id, ordemCompatibleRuleset],
 ])
+```
 
-export function getRuleset(id: RulesetId): Ruleset {
-  const ruleset = registry.get(id)
-  if (!ruleset) throw new Error(`Ruleset não registrado: ${id}`)
-  return ruleset
-}
+As funções disponíveis são:
 
-export function listRulesets(): Ruleset[] {
-  return Array.from(registry.values())
-}
+- `registerRuleset(ruleset)`: insere ou substitui pelo mesmo ID;
+- `listRulesets()`: retorna somente implementações registradas;
+- `getRuleset(id)`: retorna o item registrado; para ID ausente, desconhecido ou nulo, retorna `ordemCompatibleRuleset` como fallback.
 
-export function registerRuleset(ruleset: Ruleset): void {
-  if (registry.has(ruleset.id)) {
-    throw new Error(`Ruleset já registrado: ${ruleset.id}`)
+O fallback de `getRuleset()` é compatibilidade, não prova de suporte. Código que precisa distinguir “registrado” de “não registrado” deve consultar `listRulesets()` ou restringir explicitamente o ID. `SessionRunner` faz essa restrição e só passa um ruleset ao `DiceRoller` quando o ID ativo é `ordem-compatible`.
+
+## `ordem-compatible`
+
+A implementação fica em `src/rulesets/ordemCompatible.ts` e usa o nome original “Protocolo Paranormal”.
+
+### Identidade e atributos
+
+| Campo de identidade | Obrigatório |
+|---|---:|
+| `name` | Sim |
+| `origin` | Sim |
+| `path` | Sim |
+| `concept` | Não |
+
+| Atributo | ID | Faixa | Padrão |
+|---|---|---:|---:|
+| Agilidade | `agility` | 0–5 | 1 |
+| Intelecto | `intellect` | 0–5 | 1 |
+| Presença | `presence` | 0–5 | 1 |
+| Força | `strength` | 0–5 | 1 |
+| Vigor | `vigor` | 0–5 | 1 |
+
+As perícias declaradas são Atletismo, Reflexos, Investigação, Medicina, Percepção, Vontade, Furtividade e Tecnologia, cada uma vinculada ao atributo indicado no schema.
+
+### Recursos canônicos e adapters
+
+O shape canônico de Ordem é:
+
+```ts
+type OrdemCompatibleCharacterData = {
+  // identidade, progressão, atributos, perícias e demais campos
+  resources: {
+    health: { current: number; max: number }
+    effort: { current: number; max: number }
+    sanity: { current: number; max: number }
   }
-  registry.set(ruleset.id, ruleset)
-}
-
-export const DEFAULT_RULESET: RulesetId = 'ordem-compatible'
-```
-
-### Uso na UI
-
-```typescript
-import { getRuleset, DEFAULT_RULESET } from '@/rulesets/registry'
-
-// No CharacterWizard
-const ruleset = getRuleset(DEFAULT_RULESET)
-// ruleset.character.identityFields → campos do formulário
-// ruleset.character.attributes → seletores de atributo
-// ruleset.dice.roll(request) → rolagem
-
-// No LivePlayerPage (recursos)
-const resources = ruleset.character.resources
-// resources.map(r => ({ ...r, current: char.resources[r.id].current, max: ... }))
-```
-
----
-
-## Ordem Compatible (V1) — `ordemCompatible.ts`
-
-### Atributos (5)
-| ID | Label | Short | Range | Default | Deriva |
-|----|-------|-------|-------|---------|--------|
-| agility | Agilidade | AGI | 0–5 | 1 | Reflexos, Iniciativa |
-| intellect | Intelecto | INT | 0–5 | 1 | Investigação, Tecnologia, Medicina |
-| presence | Presença | PRE | 0–5 | 1 | Vontade, Percepção, PE, SAN |
-| strength | Força | FOR | 0–5 | 1 | Atletismo, Dano corpo-a-corpo |
-| vigor | Vigor | VIG | 0–5 | 1 | PV, Resistência física |
-
-### Recursos (3)
-| ID | Label | Short | Cor | Deriva de |
-|----|-------|-------|-----|-----------|
-| health | Pontos de Vida | PV | `#a95c61` | vigor |
-| effort | Pontos de Esforço | PE | `#b38a5b` | presence |
-| sanity | Sanidade | SAN | `#708c89` | presence |
-
-### Perícias (8)
-| ID | Label | Atributo |
-|----|-------|----------|
-| athletics | Atletismo | strength |
-| reflexes | Reflexos | agility |
-| investigation | Investigação | intellect |
-| medicine | Medicina | intellect |
-| perception | Percepção | presence |
-| will | Vontade | presence |
-| stealth | Furtividade | agility |
-| technology | Tecnologia | intellect |
-
-### Identidade (4 campos)
-| ID | Label | Obrigatório |
-|----|-------|-------------|
-| name | Nome | Sim |
-| origin | Origem | Sim |
-| path | Caminho | Sim |
-| concept | Conceito | Não |
-
-### Condições (4)
-| ID | Label | Descrição |
-|----|-------|-----------|
-| injured | Ferido | Dano relevante sofrido |
-| frightened | Amedrontado | Ameaça compromete decisões |
-| stunned | Atordoado | Dificuldade para agir |
-| unconscious | Inconsciente | Não pode agir |
-
-### Combate
-- Iniciativa: **Agilidade**
-- Grid: **Suportado**
-- Turn-based: **Sim**
-
-### Dados — Sistema "Vantagem/Desvantagem" (kh1)
-```
-Rolagem: Nd20kh1 + bônus
-  - N = valor do atributo (mín 1)
-  - kh1 = keep highest 1 (vantagem)
-  - Crítico: d20 natural = 20
-  - Fumble: d20 natural = 1 (apenas se 1 dado)
-  - Sucesso/Falha: total >= CD
-```
-
-### Progressão
-- Label: **Exposição**
-- Range: 0–100
-- Default: 5
-
-### Tema — "Dossiê Paranormal"
-```css
-.theme-paranormal {
-  --color-background: #11100f;  /* preto/carvão */
-  --color-surface: #1b1917;     /* cinza escuro */
-  --color-primary: #9c4d52;     /* vermelho dessaturado */
-  --color-accent: #aa8c68;      /* dourado/âmbar */
-  --color-text: #ebe5dc;        /* off-white */
-}
-```
-Aplicado via `<html class="theme-paranormal">` no `index.html` + `index.css`.
-
----
-
-## Integração com Domain (v1.ts)
-
-### CharacterData por Ruleset
-```typescript
-// Em v1.ts — tipo específico para ordem-compatible
-export type OrdemCompatibleCharacterData = {
-  origin: string
-  path: string
-  progression: number
-  attributes: Record<'agility'|'intellect'|'presence'|'strength'|'vigor', number>
-  skills: Record<string, number>
-  resources: Record<'health'|'effort'|'sanity', { current: number; max: number }>
-  abilities: string[]
-  biography: string
-  appearance: string
 }
 ```
 
-### LibraryEntity (agnóstico de ruleset)
-```typescript
-export type LibraryEntity = {
-  id: string
-  ownerUserId: string
-  rulesetId: RulesetId        // ← Vincula entidade ao ruleset
-  kind: LibraryEntityKind     // npc, creature, item, place, scene, map, etc
-  name: string
-  summary: string
-  imageDataUrl: string | null
-  parentId: string | null     // Hierarquia geográfica
-  tags: string[]
-  privateNotes: string        // Só Mestre vê
-  data: Record<string, unknown>  // Dados específicos do ruleset
-  createdAt: number
-  updatedAt: number
-}
-```
+`deriveOrdemCompatibleResources(attributes)` concentra a derivação usada na criação guiada:
 
----
+- PV (`health`) = `12 + vigor * 3`;
+- PE (`effort`) = `6 + presence * 2`;
+- SAN (`sanity`) = `15 + presence * 3`.
 
-## Capabilities — Feature Flags por Ruleset
+`character.ordem.resources` é a fonte canônica para personagens Ordem. Os campos históricos `currentHp` e `currentMp` permanecem como adapters de PV e PE porque UI e combate ainda os consomem.
 
-| Feature | ordem-compatible | dnd5e (futuro) | 3det-victory (futuro) | custom (futuro) |
-|---------|------------------|----------------|----------------------|-----------------|
-| AI Generation | ❌ | ❌/✅ | ❌/✅ | ✅ |
-| Custom Sheet | ✅ | ✅ | ✅ | ✅ |
-| Commercial Content | ❌ | ✅ (SRD) | ❌/✅ | ✅ |
-| Character Import | ✅ | ✅ | ✅ | ✅ |
+Os helpers em `src/domain/models.ts` implementam a ponte:
 
-### Uso na UI
-```typescript
-const { capabilities } = getRuleset(currentRulesetId)
+- `getCharacterMaxHp/Mp()` e `getCharacterCurrentHp/Mp()` preferem `ordem.resources` quando o personagem é Ordem;
+- `synchronizeCharacterResourceAdapters()` aplica clamp e grava simultaneamente os valores canônicos e os adapters;
+- para D&D/3DeT ou personagens sem dados Ordem, os caminhos anteriores continuam válidos.
 
-{capabilities.aiGenerationAllowed && <AIPortraitButton />}
-{capabilities.customSheetAllowed && <FreeSheetTab />}
-{capabilities.commercialContentAllowed && <OfficialContentStore />}
-{capabilities.characterImportAllowed && <ImportCharacterButton />}
-```
+O `AppStore` chama essa sincronização em criação, edição, ajuste direto de PV/PE, propagação do combate para personagem e encerramento de combate. O início de combate também lê os helpers canônicos. SAN permanece apenas em `ordem.resources`, pois não há campo legado correspondente.
 
----
+A sincronização não recalcula máximos a partir de atributos em toda atualização genérica. Essa derivação acontece no builder guiado; a ficha livre pode preservar valores de recursos informados pelo usuário.
 
-## Adicionando Novo Ruleset (Checklist)
+### Rolagem
 
-1. **Criar arquivo** `src/rulesets/<id>.ts` exportando `const <id>Ruleset: Ruleset`
-2. **Registrar** em `registry.ts`:
-   ```typescript
-   import { <id>Ruleset } from './<id>'
-   const registry = new Map([..., ['<id>', <id>Ruleset]])
-   ```
-3. **Adicionar** `RulesetId` em `types.ts` se novo
-4. **Criar tema CSS** em `index.css`:
-   ```css
-   .theme-<id> {
-     --color-background: ...;
-     --color-surface: ...;
-     --color-primary: ...;
-     --color-accent: ...;
-     --color-text: ...;
-   }
-   ```
-5. **Testes** — `ordemCompatible.test.ts` como modelo:
-   - Valida schema completo
-   - Testa `dice.roll()` com casos: crítico, fumble, sucesso, falha
-   - Testa derivação de recursos (PV = f(vigor), etc)
-6. **Demo** — Adicionar personagens/NPCs/criaturas de exemplo no seed
+`rollOrdemCompatible()` implementa:
 
----
+1. `N = max(1, floor(attributeValue ?? 1))`;
+2. rolagem de `N` d20;
+3. `kept = [maior resultado]`;
+4. `total = maior + floor(bonus ?? 0)`;
+5. crítico quando o dado mantido é 20;
+6. fumble quando o dado mantido é 1 e apenas um dado foi rolado;
+7. sucesso/falha somente quando `difficulty` foi informada.
 
-## Validação em Tempo de Execução
+A expressão gerada é `Nd20kh1` com bônus opcional. Embora o schema permita atributo 0, a implementação atual o trata como um dado; não existe ainda a regra específica de “rolar e manter o menor” para valor zero.
 
-### Client-side (CharacterWizard)
-- `identityFields.required` → campos obrigatórios
-- `attributes.min/max` → clamp no input
-- `skills` → só exibidas se atributo base > 0 (opcional)
+#### Integração com UI
 
-### Server-side (lan-server.mjs)
-- `safeText()` — sanitização genérica
-- Projeção sanitizada — jogador só vê próprio personagem
-- Eventos de jogador validados — `validatePlayerEvent()` bloqueia:
-  - `kind` em `MASTER_ACTIONS` (reward, grant, system, etc)
-  - `payload.characterId` diferente do personagem do jogador
+- `LivePlayerPage` resolve o ruleset da projeção e usa `ruleset.dice.roll()` para a rolagem de atributo.
+- `DiceRoller` aceita `ruleset?: Ruleset`; quando presente, deriva as opções do máximo dos atributos, chama `ruleset.dice.roll()` e conserva `expression`, `rolls`, `kept`, `total` e `outcome`.
+- `SessionRunner` passa Ordem quando a campanha tem `rulesetId = 'ordem-compatible'` ou sistema inferido como Protocolo Paranormal.
+- Fora de Ordem, o `DiceRoller` da sessão mantém o comportamento legado: botões 1–3d6 e soma dos resultados.
+- `PlayerConsole` ainda instancia `DiceRoller` sem ruleset e, portanto, permanece no caminho d6 legado.
 
----
+### Outros metadados
 
-## Migração de Dados (Futuro)
+- combate: iniciativa por `agility`, com grid e turnos declarados;
+- progressão: “Exposição”, faixa 0–100, valor inicial 5;
+- tema: `paranormal-dossier`, classe declarada `theme-paranormal` e paleta carvão/vermelho dessaturado;
+- capabilities: IA desabilitada, ficha livre e importação habilitadas, conteúdo comercial desabilitado.
 
-Quando houver múltiplos rulesets ativos:
+Esses metadados não são todos aplicados automaticamente. Em especial, o tema da sessão é selecionado por `body[data-theme]` no `SessionRunner`, e não pela `ThemeDefinition.className`; capabilities são consultadas apenas em pontos específicos, não como uma barreira global.
 
-```typescript
-// CharacterVersion para migração entre rulesets
-type CharacterVersion = {
-  id: string
-  characterId: string
-  rulesetId: RulesetId
-  data: Record<string, unknown>  // Dados no formato do ruleset
-  createdAt: number
-  label: string                  // Ex: "v1 - Ordem Paranormal"
-}
-```
+## Campanhas e seleção de sistema
 
-> **Regra:** Personagem pertence ao jogador. Mudança de ruleset = nova versão, **nunca** sobrescreve original.
+`src/lib/campaignSystems.ts` normaliza labels e mapeia:
 
----
+| Sistema normalizado | `RulesetId` |
+|---|---|
+| Protocolo Paranormal | `ordem-compatible` |
+| D&D 5e | `dnd5e` |
+| 3DeT Victory | `3det-victory` |
 
-## Referências Rápidas
+Esse mapeamento grava intenção no domínio; ele não registra automaticamente um engine. `AppStore` impede associar uma ficha de formato incompatível à campanha e impede trocar o sistema de campanha quando já há personagens vinculados, mas parte dessa validação ainda depende de branches legados (`ordem`, `dnd`, caso contrário 3DeT).
+
+## Progressão, recompensa e idempotência
+
+`ProgressionRules` hoje fornece apenas metadados. A concessão efetiva de XP, ouro e itens continua no reducer do `AppStore`, não em uma implementação de `ProgressionRules`.
+
+- `RewardEvent.id` é a chave de idempotência local; o reducer ignora um evento já aplicado.
+- fluxos de combate/pós-batalha fornecem IDs estáveis derivados de combate, cena e regra;
+- no WebSocket, a chave independente é `actionId`, deduplicada pelo servidor e confirmada por `event:ack`.
+
+Um evento realtime de recompensa não é convertido automaticamente em mutação do personagem local. Essa integração permanece fora da camada Ruleset e incompleta entre `AppStore` e sessão live.
+
+## Entidades preparadas, sem fluxo completo
+
+### Participação e política de campanha
+
+- `CharacterParticipation` e `CampaignEntryPolicy` existem em `src/domain/v1.ts`;
+- `V1DomainState` contém `participations`, e a demo cria registros iniciais;
+- `CampaignForm` persiste a política de entrada;
+- o protocolo `participant:approve` aprova um personagem presente na projeção, mas não avalia `entryPolicy`, faixa de progressão, itens aprovados ou adaptação.
+
+Assim, participação e política estão modeladas parcialmente, sem workflow completo de entrada/saída/aprovação/adaptação.
+
+### Versionamento de personagem
+
+`CharacterVersion` não está implementado no domínio executável. Não há:
+
+- criação de versão imutável;
+- vínculo de uma versão adaptada à participação;
+- restauração ou comparação de versões;
+- garantia de que adaptar uma ficha para campanha preserve uma versão global independente.
+
+O modelo principal ainda possui `Character.campaignId`, portanto o princípio de personagem totalmente independente da campanha não está concluído.
+
+## Como adicionar um ruleset de verdade
+
+Para que um ID passe de “planejado” a “suportado”, é necessário:
+
+1. implementar um objeto completo `Ruleset` e registrá-lo;
+2. definir o formato canônico de personagem e adapters de migração necessários;
+3. ligar criação/edição, recursos, rolagem, combate, progressão e tema sem depender do fallback Ordem;
+4. revisar projeção e sanitização server-side para os novos campos;
+5. definir comportamento de importação e validação de campanha;
+6. cobrir persistência, reconexão e compatibilidade com snapshots existentes.
+
+Adicionar apenas o literal a `RulesetId` ou mapear o nome da campanha não torna o ruleset disponível.
+
+## Referências
 
 | Arquivo | Responsabilidade |
-|---------|------------------|
-| `src/rulesets/types.ts` | Tipos TypeScript compartilhados |
-| `src/rulesets/registry.ts` | Registry, getRuleset, listRulesets |
-| `src/rulesets/ordemCompatible.ts` | Implementação V1 completa |
-| `src/domain/v1.ts` | Tipos de domínio V1 (CharacterParticipation, LibraryEntity, etc) |
-| `src/realtime/protocol.ts` | Tipos de mensagem WS (usam RulesetId) |
-| `index.css` | CSS variables por tema (`.theme-paranormal`, etc) |
-| `tailwind.config.js` | Extensão de cores via `theme.extend.colors` |
-
----
-
-## Decisões de Design (ADR-style)
-
-### ADR-001: Ruleset como dado, não código espalhado
-**Decisão:** Toda regra vive em `src/rulesets/`. Zero `if (ruleset === 'x')` em componentes.
-**Motivo:** Manutenibilidade, testabilidade, adição de rulesets sem tocar UI.
-
-### ADR-002: DiceRules.roll é função pura
-**Decisão:** `roll(request, random?) → DiceResult`. `random` injetável para testes.
-**Motivo:** Testes determinísticos, reprodutibilidade, auditoria.
-
-### ADR-003: Theme via CSS class no <html>
-**Decisão:** `<html class="theme-{id}">` + CSS variables. Sem CSS-in-JS.
-**Motivo:** Performance, PWA, troca de tema instantânea, sem rebuild.
-
-### ADR-004: Capabilities = feature flags, não permissões
-**Decisão:** `capabilities` diz o que o ruleset *permite*, não o que o usuário *pode*.
-**Motivo:** Separação de conceitos — ruleset define identidade; entitlement/plano define acesso.
-
-### ADR-005: CharacterSchema derivado do Ruleset
-**Decisão:** `CharacterSchema` vive dentro do `Ruleset`. Não existe schema global.
-**Motivo:** D&D 5e tem 6 atributos; Ordem tem 5; 3DeT tem 3. Schema é intrínseco ao ruleset.
+|---|---|
+| `src/rulesets/types.ts` | Contratos da camada |
+| `src/rulesets/registry.ts` | Registro e fallback |
+| `src/rulesets/ordemCompatible.ts` | Schema, recursos, dados e metadados de Ordem |
+| `src/domain/v1.ts` | Shape canônico Ordem e entidades V1 parciais |
+| `src/domain/models.ts` | Modelo principal e adapters de recursos |
+| `src/lib/campaignSystems.ts` | Normalização e mapeamento de sistemas |
+| `src/components/game/DiceRoller.tsx` | Adaptador visual de rolagem |
+| `src/pages/SessionRunner.tsx` | Seleção segura de Ruleset para o rolador da sessão |
+| `src/pages/LivePlayerPage.tsx` | Consumo live de schema, recursos e dados |

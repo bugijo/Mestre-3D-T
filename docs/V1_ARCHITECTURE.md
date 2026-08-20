@@ -1,372 +1,199 @@
-# V1 Architecture — Dungeon Keeper Presencial
+# Arquitetura da V1 presencial
 
-> Documentação da arquitetura da V1 (branch `v1-presencial`).  
-> Gerado em 2026-08-19. Reflete o estado implementado e validado em 114/114 testes.
+> Estado do código em 2026-08-19. Este documento descreve comportamento implementado; não é uma declaração de cobertura de testes nem de conclusão de roadmap.
 
----
+## Escopo real
 
-## Visão Geral
+A V1 combina dois estados relacionados, mas ainda não transacionais entre si:
 
-Arquitetura em camadas para RPG presencial (LAN), com foco em:
+- o `AppStore` do navegador do Mestre mantém campanhas, personagens, cenas, combate, recompensas e histórico local;
+- o servidor WebSocket mantém o envelope autoritativo da sessão live: código, participantes, aprovação, projeção publicada, palco, eventos, sequência e estado de encerramento.
 
-- **Autoridade do servidor** — estado da sessão, aprovação, projeção, palco, eventos
-- **Ruleset isolado** — domínio de regras desacoplado de UI (`src/rulesets/`)
-- **Personagem persistente** — pertence ao jogador, não à campanha (`src/domain/v1.ts`)
-- **Tema por ruleset** — visual radicalmente diferente (`theme-paranormal` inicial)
-- **Offline-first / PWA** — IndexedDB + Service Worker (vite-plugin-pwa)
-- **Realtime LAN** — WebSocket servidor autoritativo (`server/lan-server.mjs`)
+O servidor não executa regras de combate ou progressão. Ele valida o protocolo, aceita atualizações autorizadas do Mestre, persiste o estado live e calcula a visão de menor privilégio entregue a cada jogador.
 
----
+Somente `ordem-compatible` está registrado na camada `Ruleset` e integrado de ponta a ponta. Existem modelos e telas legadas para D&D 5e e 3DeT Victory, e os IDs `dnd5e`, `3det-victory` e `custom` existem no contrato, mas esses três rulesets ainda não possuem implementação registrada equivalente à de Ordem.
 
-## Camadas
+## Limites e responsabilidades
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      UI / React (PWA)                       │
-│  ┌──────────────┐ ┌──────────────┐ ┌────────────────────┐  │
-│  │ MasterStudio │ │ SessionRunner│ │ LivePlayerPage     │  │
-│  │ (preparação) │ │ (diretor)    │ │ (mobile-first)     │  │
-│  └──────────────┘ └──────────────┘ └────────────────────┘  │
-├─────────────────────────────────────────────────────────────┤
-│                    Ruleset Layer                             │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │ RulesetRegistry → ordemCompatibleRuleset (V1)         │  │
-│  │   - CharacterSchema, DiceRules, CombatRules, Theme    │  │
-│  │   - Capabilities (AI, custom sheet, commercial, etc)  │  │
-│  └──────────────────────────────────────────────────────┘  │
-├─────────────────────────────────────────────────────────────┤
-│                    Domain Layer (V1)                         │
-│  src/domain/v1.ts — tipos canônicos da V1                   │
-│  - Character, CharacterVersion, CampaignCharacter           │
-│  - CharacterHistoryEvent, CharacterParticipation            │
-│  - LibraryEntity (16 kinds), DiceLogEntry, SessionFeedback  │
-│  - RecordingConsent, Wallet, FeatureEntitlement, SocialStub │
-├─────────────────────────────────────────────────────────────┤
-│                    Realtime Layer                            │
-│  ┌──────────────────────┐   ┌──────────────────────────┐   │
-│  │ LiveSessionContext   │◄──►│ lan-server.mjs (Node)    │   │
-│  │ (client WebSocket)   │ WS │ - host:create/resume     │   │
-│  │ - reconnect + jitter │    │ - player:join + approve  │   │
-│  │ - deduplicação       │    │ - session:state + stage  │   │
-│  │ - projection sanitize│    │ - event:send + ack       │   │
-│  └──────────────────────┘    │ - persistence (JSON)     │   │
-│                              │ - Origin validation      │   │
-│                              │ - rate limit (80/10s)    │   │
-│                              │ - maxPayload 2MB         │   │
-│                              └──────────────────────────┘   │
-├─────────────────────────────────────────────────────────────┤
-│                    Persistence                               │
-│  - IndexedDB (client) — characters, library, settings       │
-│  - .data/lan-sessions.json (server) — sessões LAN           │
-│  - Supabase opcional (futuro) — sync remoto                 │
-└─────────────────────────────────────────────────────────────┘
-```
+| Parte | Responsabilidade implementada | Limite atual |
+|---|---|---|
+| `src/store/AppStore.tsx` | Estado de jogo local, reducers, snapshot, combate, recompensa e histórico | Não recebe de volta uma confirmação transacional do servidor live |
+| `src/realtime/projection.ts` | Monta a projeção do Mestre e remove segredos, anexos e dados operacionais de cena antes do envio | A origem continua sendo o snapshot local do Mestre |
+| `server/protocol-validation.mjs` | Validação estrutural e sanitização por allowlist; projeção específica por participante | Não valida regras específicas do sistema de RPG |
+| `server/lan-server.mjs` | Autoridade live, papéis, aprovação, audiência, sequência, deduplicação e retomada | `session:state`, `stage:present` e `session:end` não têm ACK de aplicação |
+| `src/realtime/LiveSessionContext.tsx` | Socket, autenticação de vínculo, reconexão e outbox de eventos | Outbox é somente em memória e somente para `event:send` |
+| `src/pages/LivePlayerPage.tsx` | Visão mobile da projeção autorizada, palco, mapa e ações do jogador | Fluxo end-to-end confiável apenas para Ordem |
 
----
+## Fluxo da sessão LAN
 
-## Regras de Camada
+1. O Mestre inicia uma sessão local no `AppStore`.
+2. `LiveSessionHostPanel` chama `createSessionProjection(state)` e envia `host:create`.
+3. O servidor sanitiza a projeção, cria ou retoma a sessão e responde `host:ready` seguido de `session:resume`.
+4. O jogador envia `player:join`; permanece `pending` até o Mestre enviar `participant:approve` com um `characterId`. Quando a projeção contém personagens, o servidor exige que esse ID pertença a ela.
+5. Para um jogador aprovado, o servidor envia uma projeção calculada no servidor: apenas seu personagem e visões reduzidas de combate e mapa.
+6. Mudanças posteriores do `AppStore` ou do mapa fazem o HostPanel enviar uma nova projeção completa via `session:state`.
+7. Palco e eventos seguem canais separados: `stage:present`/`stage:update` e `event:send`/`event:new`.
+8. Tokens de retomada permitem ao Mestre e aos jogadores recuperar `projection`, palco relevante e eventos recentes por `session:resume`.
 
-| Camada | Não pode importar de | Pode importar de |
-|--------|---------------------|------------------|
-| UI (pages, components) | server/, realtime/ internals | rulesets/, domain/, lib/, hooks/ |
-| Ruleset | UI, server, realtime | domain/ (apenas types), lib/ |
-| Domain (v1.ts) | tudo | — (tipos puros) |
-| Realtime (client) | server/ | domain/, rulesets/, lib/ |
-| Server (lan-server.mjs) | UI, client | domain/ (tipos), node:std |
+### Mensagens principais
 
----
+| Cliente → servidor | Autorização e efeito |
+|---|---|
+| `host:create` | Cria ou retoma uma sessão de Mestre |
+| `player:join` | Cria ou retoma uma participação pendente/aprovada |
+| `participant:approve` | Somente Mestre; associa personagem da projeção |
+| `session:state` | Somente Mestre; substitui a projeção live sanitizada |
+| `stage:present` | Somente Mestre; atualiza o palco para uma audiência válida |
+| `event:send` | Mestre ou ação permitida de jogador; exige `actionId` |
+| `session:end` | Somente Mestre; marca a sessão como encerrada e força persistência |
 
-## Fluxo Principal — Sessão Presencial
+| Servidor → cliente | Uso |
+|---|---|
+| `host:ready` / `player:status` | Confirma o vínculo com a sessão |
+| `session:resume` | Reidrata o estado live após vínculo ou reconexão |
+| `participant:list` | Atualiza a lista do Mestre |
+| `session:state` | Entrega a projeção individual do jogador |
+| `stage:update` | Entrega o palco somente à audiência autorizada |
+| `event:new` | Entrega evento autorizado |
+| `event:ack` | Confirma aceitação ou duplicidade de um `actionId` |
+| `session:ended` | Informa encerramento aos sockets vinculados |
 
-```mermaid
-sequenceDiagram
-  participant M as Mestre (SessionRunner)
-  participant S as LAN Server (WS)
-  participant P1 as Jogador 1 (LivePlayerPage)
-  participant P2 as Jogador 2
+As audiências válidas são `{ kind: 'all' }`, `{ kind: 'master' }` e `{ kind: 'participants', participantIds }`. Não existe `audience.kind = 'player'`.
 
-  M->>S: host:create {campaignId, projection}
-  S-->>M: host:ready {code, masterToken}
-  M->>M: Exibe QR / código 8 chars
-  P1->>S: player:join {code, playerName}
-  P2->>S: player:join {code, playerName}
-  S-->>M: participant:list (pending)
-  M->>S: participant:approve {participantId, characterId}
-  S-->>P1: player:status (approved) + session:resume
-  S-->>P2: player:status (approved) + session:resume
-  M->>S: stage:present {kind: scene, ...}
-  S-->>P1: stage:update
-  S-->>P2: stage:update
-  M->>S: event:send {kind: reward, payload: {xp: 5}}
-  S-->>P1: event:new (audience: player)
-  M->>S: session:end
-  S-->>All: session:ended
-```
+## Autoridade, projeção e privacidade
 
----
+O servidor mantém uma projeção sanitizada da sessão, mas não confia em uma projeção arbitrária do cliente:
 
-## Protocolo WebSocket (lan-server.mjs)
+- `validateClientMessage()` rejeita tipos, campos extras e valores fora dos limites;
+- `sanitizeProjection()` conserva apenas campanha, sessão, cena, combate, personagens, áudio, mapa e `updatedAt` nos formatos aceitos;
+- `projectProjectionForParticipant()` filtra personagens pelo `characterId` aprovado;
+- participantes de combate que não são do jogador perdem recursos e condições privadas;
+- com fog of war, tokens não revelados são removidos, exceto o token do próprio personagem;
+- palco e eventos são filtrados por audiência no servidor, não por CSS.
 
-### Mensagens Cliente → Servidor
+O cliente também reduz dados antes do envio (`sanitizeCharacterForPlayers` e `sanitizeSceneForPlayers`), mas essa primeira redução não substitui a projeção server-side.
 
-| Tipo | Remetente | Payload | Descrição |
-|------|-----------|---------|-----------|
-| `host:create` | Mestre | `{campaignId, campaignTitle, projection?, resumeToken?}` | Inicia ou retoma sessão |
-| `player:join` | Jogador | `{code, playerName, reconnectToken?}` | Entra na sessão |
-| `participant:approve` | Mestre | `{participantId, approved, characterId?}` | Aprova/recusa jogador |
-| `session:state` | Mestre | `{projection}` | Atualiza projeção (personagens, mapa, etc) |
-| `stage:present` | Mestre | `{stage: StagePresentation}` | Apresenta conteúdo no Palco |
-| `event:send` | Mestre/Jogador | `{actionId, event: {kind, payload, audience}}` | Envia evento (dado, recompensa, etc) |
-| `session:end` | Mestre | `{}` | Encerra sessão |
+## Entrega de eventos, deduplicação e reconexão
 
-### Mensagens Servidor → Cliente
+### `event:send`
 
-| Tipo | Destinatário | Descrição |
-|------|--------------|-----------|
-| `host:ready` | Mestre | `{code, masterToken, resumed}` |
-| `player:status` | Jogador | `{participant, campaignTitle}` |
-| `participant:list` | Mestre | Lista de participantes |
-| `session:resume` | Todos | Estado completo ao conectar/reconectar |
-| `session:state` | Jogadores | Projeção sanitizada (só próprio personagem) |
-| `stage:update` | Audiência | Palco atualizado |
-| `event:new` | Audiência | Evento deduplicado |
-| `event:ack` | Remetente | `{actionId, duplicate: boolean}` |
-| `session:ended` | Todos | Sessão encerrada |
-| `error` | Qualquer | Erro de protocolo |
+`LiveSessionContext` mantém uma outbox limitada a 100 eventos:
 
----
+- cada item conserva o mesmo `actionId` durante uma reconexão automática;
+- o envio só ocorre depois de vínculo confirmado por `host:ready`, `session:resume` ou status de jogador aprovado;
+- um item é enviado no máximo uma vez por geração de socket;
+- `event:ack` remove o item da outbox;
+- IDs já confirmados são lembrados em memória, com limite de 200, para evitar novo enqueue local.
 
-## Deduplicação e Reconexão
+A outbox é volátil. Ela não vai para IndexedDB ou localStorage, é limpa em desconexão intencional/logout e não sobrevive a refresh, encerramento do processo ou nova conexão iniciada do zero.
 
-### Server-side (lan-server.mjs)
+No servidor, cada sessão mantém até 5.000 `actionId`s. Um ID já conhecido recebe `event:ack` com `duplicate: true` e não gera outro `event:new`. Eventos e IDs recentes são incluídos na persistência da sessão.
 
-- **actionIds** — `Set<string>` por sessão, cleanup a cada 50 eventos
-- **Dedup check-then-add** atômico (single-threaded event loop)
-- **Persistência** — actionIds serializados no JSON (slice -500)
-- **Reconexão single-connection (P4)** — ao reconectar, fecha WS anterior do mesmo participantId
+O ACK confirma aceitação pelo servidor em memória; ele não espera o flush LAN de 150 ms. Portanto, não deve ser interpretado como garantia individual de `fsync` antes da resposta.
 
-### Client-side (LiveSessionContext.tsx)
+### Estado, palco e encerramento
 
-- **Reconnect com jitter** — `delay = min(10s, 500 * 2^attempts) * (0.5 + random*0.5)`
-- **Idempotência de eventos** — ignora `event:new` com `id` já visto
-- **Token de reconexão** — salvo no localStorage por código de sessão
-- **Estados de conexão** — `offline` | `connecting` | `connected` | `reconnecting` | `error`
+`syncProjection`, `presentStage` e `endSession` usam envio direto, sem outbox e sem ACK específico. Seus estados locais são otimistas:
 
----
+- uma queda durante `session:state` ou `stage:present` pode exigir uma nova mudança/sincronização após reconectar;
+- o `SessionRunner` impede o encerramento local quando já existe uma sessão live e o status conhecido não é `connected`;
+- mesmo conectado, uma queda entre `session:end` e o processamento no servidor pode deixar o encerramento local divergente, pois não há ACK de fim.
 
-## Projeção e Privacidade
+Esta é a principal lacuna da integração `AppStore` ↔ `LiveSessionContext`.
 
-### Conceito
+## Mapa sincronizado
 
-O servidor mantém a **projeção completa** (todos os personagens, mapa, névoa, etc). Ao enviar para jogadores, **sanitiza**:
+O mapa não possui uma mensagem WebSocket `map:update` própria. O fluxo real é:
 
-```typescript
-function projectForParticipant(projection, participant) {
-  return {
-    ...projection,
-    characters: projection.characters?.filter(c => c.id === participant.characterId) || [],
-  }
-}
-```
+1. `InteractiveMap` mantém viewport, tokens, grid, fog e áreas reveladas e salva por cena em localStorage após debounce de 120 ms.
+2. `saveMapState()` normaliza o conteúdo e dispara o evento de navegador `dk-live:map-state-changed` somente quando o valor serializado muda.
+3. `LiveSessionHostPanel` escuta esse evento, incrementa `mapRevision` e recompõe a projeção.
+4. Após debounce de 500 ms, a projeção é enviada por `session:state` quando a sessão live está conectada.
+5. O servidor valida o mapa e filtra tokens conforme fog/audiência antes de entregá-lo.
 
-### Audience Filtering (Palco + Eventos)
-
-| Audience.kind | Quem recebe |
-|---------------|-------------|
-| `all` | Mestre + todos jogadores aprovados |
-| `master` | Apenas Mestre |
-| `player` | Mestre + jogador específico (`participantIds: string[]`) |
-
-**Implementado em:**
-- `lan-server.mjs:127-130` — `relevantToParticipant()`
-- `lan-server.mjs:202-210` — `broadcastEvent()`
-- `lan-server.mjs:191-199` — `broadcastStage()`
-- `LiveSessionContext.tsx:134` — aplica stage recebido
-
----
-
-## Palco (Stage)
-
-### Tipos V1
-
-| Tipo | Uso | Campos principais |
-|------|-----|-------------------|
-| `scene` | Cena narrativa | `title`, `body`, `imageDataUrl?` |
-| `image` | Imagem simples | `imageDataUrl`, `caption?` |
-| `npc_reveal` | Revelar NPC | `entityId` (LibraryEntity), `revealLevel` |
-| `map` | Mapa tático | `mapId`, `grid`, `fogOfWar`, `tokens[]` |
-| `combat` | Modo combate | `combatId`, `initiative[]`, `round`, `turn` |
-| `reward` | Recompensa | `type` (xp/item/money), `targets[]`, `animation` |
-| `message` | Mensagem direta | `text`, `from`, `audience` |
-
-### Transição Combate ↔ Narrativo
-
-- Ao `stage:present {kind: 'combat'}` → Palco entra em **modo tático**
-- Ao `stage:present {kind: 'scene'}` ou `stage:present {kind: null}` → volta ao **modo narrativo**
-- CombatTracker mantém estado próprio (iniciativa, PV, condições)
-
----
-
-## DirectorBar (Barra do Diretor)
-
-Acesso rápido no SessionRunner (modo Mestre):
-
-```
-[Cena] [NPC] [Mapa] [Combate] [Som] [Evento] [Recompensa] [Msg Privada] [Improvisar]
-```
-
-- Cada botão abre modal/panel correspondente
-- `stage:present` enviado ao confirmar
-- Mensagem privada = `audience: {kind: 'player', participantIds: [...]}`
-
----
+`canvasSize` registra a largura e a altura do canvas do Mestre. `PlayerMapView` usa essa base com `fitScale`, preservando as coordenadas de tokens, viewport e áreas de fog em telas de tamanhos diferentes. O servidor limita cada dimensão a 1–10.000.
 
 ## Persistência
 
-### Cliente (IndexedDB)
+### Aplicação local
 
-- **Characters** — ficha completa + versões + histórico
-- **Library** — entidades do Mestre (NPCs, itens, mapas, cenas, etc)
-- **Settings** — tema, preferências, tokens
+- O snapshot completo do `AppStore` é salvo como um único registro IndexedDB (`current_snapshot`) após debounce de 1 s.
+- BroadcastChannel replica snapshots entre abas do mesmo navegador.
+- Para o snapshot do `AppStore`, localStorage é apenas o caminho de migração do formato antigo. Mapa, preferências e tokens de retomada ainda usam chaves próprias de localStorage.
+- Falhas de gravação são registradas, mas não existe confirmação de durabilidade exposta à UI.
 
-### Servidor (.data/lan-sessions.json)
+### Sessões LAN
 
-Serialização a cada 150ms (debounced):
+Em modo LAN, `server/persistence.mjs` grava todas as sessões em `.data/lan-sessions.json`:
 
-```json
-{
-  "code": "A1B2C3D4",
-  "masterToken": "...",
-  "campaignId": "...",
-  "status": "active",
-  "seq": 42,
-  "projection": {...},
-  "stage": {...},
-  "events": [...],  // últimos 200
-  "actionIds": [...], // últimos 500
-  "participants": [...]
-}
-```
+- gravações são serializadas por uma fila de Promises;
+- o conteúdo é escrito em arquivo temporário exclusivo, seguido de `sync()` e `rename()` para substituição atômica;
+- uma cópia válida anterior é mantida em `.bak` e usada como fallback de leitura;
+- diretório e arquivos tentam usar permissões `0700` e `0600`;
+- o arquivo é limitado a 64 MiB;
+- mutações comuns agendam persistência após 150 ms; encerramento e shutdown aguardam a fila.
 
-**Limpeza:** sessões > 48h ou `status: 'ended'` não carregadas.
+Cada sessão serializa no máximo 20 apresentações de palco, 200 eventos e 5.000 `actionId`s, também com limites de bytes para históricos de palco e eventos.
 
----
+### Modo online
 
-## Segurança (V1 LAN)
+O adaptador Supabase existe, mas sua persistência não é transacional. Ele executa separadamente:
 
-| Medida | Implementação |
-|--------|---------------|
-| Origin validation | `lan-server.mjs:494-504` — bloqueia origens não-LAN |
-| Rate limiting | 80 msgs/10s por conexão (`rateLimited()`) |
-| Payload limit | 2 MB (`maxPayload: 2 * 1024 * 1024`) |
-| Input sanitization | `safeText(value, max)` — remove control chars, trunc |
-| AuthZ player→master | `MASTER_ACTIONS` bloqueia eventos de mestre |
-| AuthZ character ownership | `validatePlayerEvent()` — player não mexe em personagem alheio |
-| Session code | 8 chars, 32-symbol alphabet → ~1.1e12 combinações |
-| HTTPS / cookies | **Não implementado** — requer mkcert; degradação silenciosa |
+1. upsert da sessão;
+2. delete/insert dos participantes;
+3. consulta de `action_id` existentes;
+4. inserts de eventos em lotes.
 
----
+Uma falha intermediária pode deixar tabelas parcialmente atualizadas. O modo online não oferece a atomicidade do arquivo LAN e ainda não deve ser descrito como sincronização transacional do domínio local.
 
-## Multi-Ruleset (Preparado)
+## Recursos canônicos de Ordem
 
-### Estrutura
+Para personagens `ordem-compatible`, a fonte canônica é `character.ordem.resources`:
 
-```
-src/rulesets/
-├── types.ts           # Types: Ruleset, CharacterSchema, DiceRules, etc
-├── registry.ts        # Registry + getRuleset(id)
-├── ordemCompatible.ts # V1: Protocolo Paranormal
-├── dnd5e.ts           # Futuro (stub)
-├── 3det-victory.ts    # Futuro (stub)
-└── custom.ts          # Futuro (stub)
-```
+- `health` → PV;
+- `effort` → PE;
+- `sanity` → SAN.
 
-### Capabilities por Ruleset
+Os campos legados `currentHp` e `currentMp` continuam como adapters para componentes e estruturas de combate. Os helpers de `src/domain/models.ts` preferem os valores canônicos de Ordem, aplicam clamp e mantêm os adapters coerentes por `synchronizeCharacterResourceAdapters()`.
 
-```typescript
-capabilities: {
-  aiGenerationAllowed: false,
-  customSheetAllowed: true,
-  commercialContentAllowed: false,
-  characterImportAllowed: true,
-}
-```
+A criação guiada deriva máximos em `src/rulesets/ordemCompatible.ts`; criação, edição, ajuste direto, entrada no combate, dano/PE durante combate e encerramento do combate preservam a coerência entre `ordem.resources.health/effort` e `currentHp/currentMp`. Sanidade não possui adapter legado equivalente.
 
-### Tema por Ruleset
+## Recompensas e idempotência
 
-```typescript
-theme: {
-  id: 'paranormal-dossier',
-  className: 'theme-paranormal',
-  colors: { background, surface, primary, accent, text }
-}
-```
+Há duas chaves de idempotência diferentes:
 
-Aplicado via `className` no `<html>` + CSS variables em `index.css`.
+- no domínio local, `RewardEvent.id` impede reaplicação no reducer `REWARDS/GRANT`;
+- no realtime, `actionId` impede a duplicação de `event:send` no servidor.
 
----
+O encerramento automático usa `combat-reward:<combatId>`. A tela pós-batalha também fornece IDs estáveis por combate/cena e regra selecionada. Com o mesmo ID, XP, ouro, itens, histórico e nota não são aplicados novamente.
 
-## Rotas V1 (router.tsx)
+`grantRewards()` ainda gera um ID novo quando o chamador não fornece `eventId`; nesse caso chamadas distintas são recompensas distintas. Além disso, receber um evento realtime `reward` não aplica automaticamente a mutação no `AppStore`: a recompensa persistente continua sendo concedida pelo fluxo local do Mestre.
 
-| Rota | Componente | Descrição |
-|------|------------|-----------|
-| `/` | Dashboard | Visão geral, campanhas recentes |
-| `/master` | MasterStudio | Biblioteca, criação entidades, campanhas |
-| `/storyboard` | StoryBoard | Editor de história (cenas, nós, conexões) |
-| `/session` | SessionRunner | Mestre: inicia sessão, QR, DirectorBar, Palco |
-| `/join/:code` | JoinPage | Jogador: entra com código/QR |
-| `/live/:code` | LivePlayerPage | Jogador: ficha, recursos, palco, dados (mobile) |
-| `/character/create` | CharacterWizard | Criação guiada/livre/import |
-| `/character/:id` | CharacterSheet | Visualização/edição/impressão/PDF |
-| `/admin/*` | AdminPortal | Painel admin (bootstrap CEO, 2FA, auditoria) |
+## Dados por ruleset
 
----
+- `rollOrdemCompatible()` implementa `Nd20kh1`, soma bônus, classifica crítico em 20, fumble em 1 com um único dado e sucesso/falha quando há dificuldade.
+- `DiceRoller` aceita um `Ruleset` opcional e delega a ele a rolagem, preservando expressão, dados mantidos e resultado semântico.
+- `SessionRunner` passa o ruleset somente para campanha Ordem; fora de Ordem mantém o rolador legado de 1–3d6 com soma.
+- `LivePlayerPage` usa a camada Ruleset para atributos e rolagens, razão pela qual o fluxo live deve ser considerado end-to-end somente para Ordem enquanto outros engines não forem registrados.
 
-## Testes e Qualidade
+## Domínio preparado, mas sem fluxo completo
 
-| Suite | Arquivos | Testes | Status |
-|-------|----------|--------|--------|
-| Unit (Vitest) | 40 | 114 | ✅ 114/114 |
-| LAN Smoke | 1 | 12 | ✅ Protocolo validado |
-| Playtest E2E | 1 (script) | 31 passos | ✅ 1M+3J |
-| Virtual Table | 5 agents | Full session | ✅ 8 cenas, combate, recompensa |
-| Playwright | 2 (desktop+mobile) | Smoke | ✅ Chromium |
-| TypeScript | — | Strict | ✅ 0 erros |
-| Build | — | PWA + dist | ✅ 20.55s |
+- `CharacterParticipation` existe como tipo e coleção em `V1DomainState`, com dados de demonstração, mas não há CRUD/fluxo completo de entrada, saída, adaptação e aprovação persistida.
+- `Campaign.entryPolicy` pode ser editado e salvo, porém não é aplicado de ponta a ponta no join/approve do servidor.
+- `CharacterVersion` não existe como entidade implementada; não há versionamento ou restauração de ficha adaptada por campanha.
+- O modelo principal ainda mantém `Character.campaignId`, portanto a separação “personagem global” versus participação de campanha não está concluída.
+- D&D 5e, 3DeT Victory e `custom` continuam futuros na arquitetura `Ruleset`, apesar de campos e construtores legados existentes.
 
----
+## Referências de implementação
 
-## Métricas de Performance (QA)
-
-| Métrica | Valor |
-|---------|-------|
-| WS message roundtrip (LAN) | < 2ms p95 |
-| Broadcast 5 clientes | < 70ms p95 |
-| Reconnect + resume | < 500ms típico |
-| Bundle JS (gz) | ~180 KB |
-| PWA precache | 704 KB |
-| IndexedDB write (char) | < 50ms |
-
----
-
-## Pendências Documentadas (não-bloqueantes)
-
-| Item | Severidade | Notas |
-|------|------------|-------|
-| HTTPS LAN (mkcert) | HIGH | Desbloqueia PWA completo, Admin crypto, cookies HttpOnly |
-| Zod schema validation WS | MEDIUM | Refatoração maior; mitigado por safeText + server filtering |
-| Global rate limiting (IP) | MEDIUM | Atual é por conexão; LAN confiável |
-| Seq gap detection client | MEDIUM | Raro em LAN estável |
-| AppStore ↔ LiveSessionContext sync | MEDIUM | Bidirecional pendente |
-| CharacterHistoryEvent UI | LOW | Página de histórico do personagem |
-| Character image upload | LOW | Upload + preview + save |
-
----
-
-## Próximos Passos (Pós-V1)
-
-1. **Playtest físico** — celular real, 3+ dispositivos, Wi-Fi doméstico
-2. **HTTPS LAN** — mkcert + trusted CA local
-3. **Documentação** — `RULESET_ARCHITECTURE.md`, `PLAYTEST_GUIDE.md` (já existe)
-4. **Rulesets futuros** — implementar `dnd5e`, `3det-victory`, `custom` sobre a registry
-5. **Sync remoto** — Supabase opcional para multiplayer online/híbrido
+| Arquivo | Papel |
+|---|---|
+| `src/store/AppStore.tsx` | Estado local, recursos, combate e recompensa |
+| `src/domain/models.ts` | Modelo legado e adapters de recursos |
+| `src/domain/v1.ts` | Tipos V1 ainda parcialmente integrados |
+| `src/realtime/projection.ts` | Projeção inicial do Mestre |
+| `src/realtime/LiveSessionContext.tsx` | Cliente WS, reconexão e outbox |
+| `src/realtime/mapState.ts` | Persistência/evento local do mapa |
+| `server/protocol-validation.mjs` | Validação e projeção por participante |
+| `server/lan-server.mjs` | Autoridade da sessão live |
+| `server/persistence.mjs` | Persistência LAN/online |
