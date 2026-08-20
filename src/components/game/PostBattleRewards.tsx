@@ -30,6 +30,12 @@ export function PostBattleRewards({ scene, combat }: Props) {
   const [showRuleForm, setShowRuleForm] = useState(false)
   const [ruleDraft, setRuleDraft] = useState<RewardDraft>(emptyDraft)
   const [ruleFeedback, setRuleFeedback] = useState('')
+  const rewardEventId = combat
+    ? selectedRuleId === rules[0]?.id
+      ? `combat-reward:${combat.id}`
+      : `combat-reward:${combat.id}:${selectedRuleId || 'custom'}`
+    : `scene-reward:${scene.id}:${selectedRuleId || 'custom'}`
+  const alreadyGranted = state.rewardEvents.some((event) => event.id === rewardEventId)
 
   const participants = useMemo(() => {
     if (!combat) return [] as { character: Character | null; isPlayer: boolean; participantName: string; participantId: string }[]
@@ -103,13 +109,14 @@ export function PostBattleRewards({ scene, combat }: Props) {
   }
 
   const submit = () => {
+    if (alreadyGranted) return
     const list: RewardGrant[] = Object.entries(grants).map(([characterId, g]) => ({
       characterId,
       xp: g.xp,
       gold: g.gold,
       items: g.items,
     }))
-    grantRewards(scene.id, combat?.id ?? null, list, notes)
+    grantRewards(scene.id, combat?.id ?? null, list, notes, rewardEventId)
     setNotes('')
   }
 
@@ -337,8 +344,12 @@ export function PostBattleRewards({ scene, combat }: Props) {
             placeholder="Observacoes"
             className="flex-1 rounded border border-white/10 bg-black/40 px-3 py-2 text-sm text-white"
           />
-          <button onClick={submit} className="rounded border border-primary/60 bg-primary px-4 py-2 font-bold text-black">
-            Conceder recompensas
+          <button
+            onClick={submit}
+            disabled={alreadyGranted}
+            className="rounded border border-primary/60 bg-primary px-4 py-2 font-bold text-black disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {alreadyGranted ? 'Recompensa ja concedida' : 'Conceder recompensas'}
           </button>
         </div>
       </div>

@@ -55,6 +55,7 @@ import { getSupportedCharacterSystemForCampaign, normalizeCampaignSystem } from 
 import { cn } from '@/lib/cn'
 import { useAppStore } from '@/store/AppStore'
 import { ordemCompatibleRuleset } from '@/rulesets/registry'
+import { deriveOrdemCompatibleResources } from '@/rulesets/ordemCompatible'
 
 const CHARACTER_TYPES: { value: CharacterType; label: string; detail: string }[] = [
   { value: 'PLAYER', label: 'Jogador', detail: 'Participante controlado por um jogador.' },
@@ -70,28 +71,18 @@ type CreationMode = 'guided' | 'free' | 'imported'
 type OrdemBuilderState = OrdemCompatibleCharacterData
 
 function createDefaultOrdemBuilder(): OrdemBuilderState {
+  const attributes: OrdemBuilderState['attributes'] = { agility: 1, intellect: 1, presence: 1, strength: 1, vigor: 1 }
   return {
     origin: '',
     path: '',
     progression: 5,
-    attributes: { agility: 1, intellect: 1, presence: 1, strength: 1, vigor: 1 },
+    attributes,
     skills: {},
-    resources: {
-      health: { current: 15, max: 15 },
-      effort: { current: 8, max: 8 },
-      sanity: { current: 18, max: 18 },
-    },
+    resources: deriveOrdemCompatibleResources(attributes),
     abilities: [],
     biography: '',
     appearance: '',
   }
-}
-
-function deriveOrdemResources(state: OrdemBuilderState): OrdemBuilderState['resources'] {
-  const health = 12 + state.attributes.vigor * 3
-  const effort = 6 + state.attributes.presence * 2
-  const sanity = 15 + state.attributes.presence * 3
-  return { health: { current: health, max: health }, effort: { current: effort, max: effort }, sanity: { current: sanity, max: sanity } }
 }
 
 function buildOrdemPayload(
@@ -100,7 +91,7 @@ function buildOrdemPayload(
   creationMode: CreationMode,
   sourceAttachment?: Character['sourceAttachment'],
 ): Omit<Character, 'id' | 'createdAt' | 'updatedAt'> {
-  const resources = creationMode === 'guided' ? deriveOrdemResources(state) : state.resources
+  const resources = creationMode === 'guided' ? deriveOrdemCompatibleResources(state.attributes) : state.resources
   const emptyItemList: EquipmentItem[] = []
   return {
     ...base,
@@ -516,14 +507,14 @@ function OrdemCompatibleBuilder({
   onImport: (file: File) => void
 }) {
   const ruleset = ordemCompatibleRuleset
-  const resources = mode === 'guided' ? deriveOrdemResources(state) : state.resources
+  const resources = mode === 'guided' ? deriveOrdemCompatibleResources(state.attributes) : state.resources
   const attributeTotal = Object.values(state.attributes).reduce((total, value) => total + value, 0)
   const origins = ['Acadêmico', 'Atleta', 'Comunicador', 'Perita', 'Profissional de saúde', 'Técnico', 'Trabalhador rural']
   const paths = ['Especialista', 'Operador', 'Ocultista', 'Sobrevivente', 'Investigador independente']
 
   const setAttribute = (id: keyof OrdemBuilderState['attributes'], value: number) => {
     const next = { ...state, attributes: { ...state.attributes, [id]: Math.max(0, Math.min(5, value)) } }
-    onChange(mode === 'guided' ? { ...next, resources: deriveOrdemResources(next) } : next)
+    onChange(mode === 'guided' ? { ...next, resources: deriveOrdemCompatibleResources(next.attributes) } : next)
   }
 
   return (

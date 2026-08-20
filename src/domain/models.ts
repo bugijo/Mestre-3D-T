@@ -385,14 +385,77 @@ export function isThreeDetVictoryCharacter(character: Pick<Character, 'threeDet'
   return character.threeDet?.edition === 'VICTORY'
 }
 
-export function getCharacterMaxHp(character: Pick<Character, 'currentHp' | 'resistance' | 'dnd' | 'threeDet'>) {
+function finiteOr(value: unknown, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+type CharacterResourceView = Pick<Character, 'currentHp' | 'currentMp' | 'resistance' | 'dnd' | 'threeDet' | 'ordem' | 'rulesetId'>
+
+function usesOrdemCompatibleResources(character: Pick<CharacterResourceView, 'dnd' | 'threeDet' | 'ordem' | 'rulesetId'>) {
+  return Boolean(
+    character.ordem &&
+    (character.rulesetId === 'ordem-compatible' || (!character.rulesetId && !character.dnd && !character.threeDet)),
+  )
+}
+
+export function getCharacterMaxHp(character: Pick<CharacterResourceView, 'currentHp' | 'resistance' | 'dnd' | 'threeDet' | 'ordem' | 'rulesetId'>) {
+  const ordemMaximum = character.ordem?.resources?.health?.max
+  if (usesOrdemCompatibleResources(character) && Number.isFinite(ordemMaximum)) {
+    return Math.max(1, finiteOr(ordemMaximum!, character.currentHp || 1))
+  }
   if (character.dnd?.maxHp != null) return Math.max(1, character.dnd.maxHp)
   if (character.threeDet?.maxHp != null) return Math.max(1, character.threeDet.maxHp)
   return Math.max(1, calcMaxHp(character.resistance) || character.currentHp || 1)
 }
 
-export function getCharacterMaxMp(character: Pick<Character, 'currentMp' | 'resistance' | 'dnd' | 'threeDet'>) {
+export function getCharacterMaxMp(character: Pick<CharacterResourceView, 'currentMp' | 'resistance' | 'dnd' | 'threeDet' | 'ordem' | 'rulesetId'>) {
+  const ordemMaximum = character.ordem?.resources?.effort?.max
+  if (usesOrdemCompatibleResources(character) && Number.isFinite(ordemMaximum)) {
+    return Math.max(0, finiteOr(ordemMaximum!, character.currentMp || 0))
+  }
   if (character.threeDet?.maxMp != null) return Math.max(1, character.threeDet.maxMp)
   if (character.dnd) return 0
   return Math.max(0, calcMaxMp(character.resistance) || character.currentMp || 0)
+}
+
+export function getCharacterCurrentHp(character: Pick<CharacterResourceView, 'currentHp' | 'currentMp' | 'resistance' | 'dnd' | 'threeDet' | 'ordem' | 'rulesetId'>) {
+  const ordemCurrent = character.ordem?.resources?.health?.current
+  const current = usesOrdemCompatibleResources(character) && Number.isFinite(ordemCurrent) ? ordemCurrent! : character.currentHp
+  return Math.max(0, Math.min(getCharacterMaxHp(character), finiteOr(current, 0)))
+}
+
+export function getCharacterCurrentMp(character: Pick<CharacterResourceView, 'currentHp' | 'currentMp' | 'resistance' | 'dnd' | 'threeDet' | 'ordem' | 'rulesetId'>) {
+  const ordemCurrent = character.ordem?.resources?.effort?.current
+  const current = usesOrdemCompatibleResources(character) && Number.isFinite(ordemCurrent) ? ordemCurrent! : character.currentMp
+  return Math.max(0, Math.min(getCharacterMaxMp(character), finiteOr(current, 0)))
+}
+
+export function synchronizeCharacterResourceAdapters(
+  character: Character,
+  requestedHp = getCharacterCurrentHp(character),
+  requestedMp = getCharacterCurrentMp(character),
+): Character {
+  const maxHp = getCharacterMaxHp(character)
+  const maxMp = getCharacterMaxMp(character)
+  const currentHp = Math.max(0, Math.min(maxHp, finiteOr(requestedHp, 0)))
+  const currentMp = Math.max(0, Math.min(maxMp, finiteOr(requestedMp, 0)))
+
+  const ordem = character.ordem
+  if (!usesOrdemCompatibleResources(character) || !ordem) return { ...character, currentHp, currentMp }
+  const health = ordem.resources?.health ?? { current: currentHp, max: maxHp }
+  const effort = ordem.resources?.effort ?? { current: currentMp, max: maxMp }
+
+  return {
+    ...character,
+    currentHp,
+    currentMp,
+    ordem: {
+      ...ordem,
+      resources: {
+        ...ordem.resources,
+        health: { ...health, current: currentHp, max: maxHp },
+        effort: { ...effort, current: currentMp, max: maxMp },
+      },
+    },
+  }
 }

@@ -2,7 +2,13 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useS
 import type { AppSnapshot, Arc, Campaign, Character, Combat, CombatParticipant, Condition, EquipmentItem, Scene, SessionNote, SessionSummary } from '@/domain/models'
 import type { RewardEvent, RewardGrant, RewardRule } from '@/domain/models'
 import type { CriticalActionLog, DiceLogEntry, LibraryEntity, RecordingConsent, SessionFeedback } from '@/domain/v1'
-import { getCharacterMaxHp, getCharacterMaxMp } from '@/domain/models'
+import {
+  getCharacterCurrentHp,
+  getCharacterCurrentMp,
+  getCharacterMaxHp,
+  getCharacterMaxMp,
+  synchronizeCharacterResourceAdapters,
+} from '@/domain/models'
 import { loadSnapshot } from '@/lib/storage'
 import { loadSnapshotFromDB, saveSnapshotToDB } from '@/lib/db'
 import { createId } from '@/lib/id'
@@ -241,6 +247,7 @@ function reducer(state: AppState, action: Action): AppState {
       }
 
     case 'SESSION/END': {
+      if (!state.session.isActive) return state
       const endedAt = Date.now()
       const summary = buildSessionSummary(state, endedAt)
       const campaignId = state.session.activeCampaignId
@@ -267,23 +274,11 @@ function reducer(state: AppState, action: Action): AppState {
             ]
           : character.history
         if (!participant) return { ...character, history }
-        return {
+        return synchronizeCharacterResourceAdapters({
           ...character,
-          currentHp: participant.currentHp,
-          currentMp: participant.currentMp ?? character.currentMp,
           history,
-          ordem: character.ordem
-            ? {
-                ...character.ordem,
-                resources: {
-                  ...character.ordem.resources,
-                  health: { ...character.ordem.resources.health, current: participant.currentHp },
-                  effort: { ...character.ordem.resources.effort, current: participant.currentMp ?? character.ordem.resources.effort.current },
-                },
-              }
-            : character.ordem,
           updatedAt: endedAt,
-        }
+        }, participant.currentHp, participant.currentMp ?? getCharacterCurrentMp(character))
       })
       const participatingOwnerIds = new Set(
         characters
@@ -394,14 +389,10 @@ function reducer(state: AppState, action: Action): AppState {
     case 'CHARACTER/ADJUST_HP_MP': {
       const characters = state.characters.map((c) => {
         if (c.id !== action.characterId) return c
-        const maxHp = getCharacterMaxHp(c)
-        const maxMp = getCharacterMaxMp(c)
-        return {
+        return synchronizeCharacterResourceAdapters({
           ...c,
-          currentHp: clamp(c.currentHp + action.hpDelta, 0, maxHp),
-          currentMp: clamp(c.currentMp + action.mpDelta, 0, maxMp),
           updatedAt: Date.now(),
-        }
+        }, getCharacterCurrentHp(c) + action.hpDelta, getCharacterCurrentMp(c) + action.mpDelta)
       })
       return { ...state, characters }
     }
@@ -506,6 +497,7 @@ function reducer(state: AppState, action: Action): AppState {
 
     case 'COMBAT/END': {
       const endedCombat = state.combats.find((combat) => combat.id === action.combatId)
+      if (!endedCombat?.isActive) return state
       const combats = state.combats.map((c) => (c.id === action.combatId ? { ...c, isActive: false, endedAt: Date.now() } : c))
       const session = state.session.activeCombatId === action.combatId ? { ...state.session, activeCombatId: null } : state.session
       
@@ -514,22 +506,10 @@ function reducer(state: AppState, action: Action): AppState {
         ? state.characters.map((character) => {
             const participant = endedCombat.participants.find((entry) => entry.characterId === character.id)
             if (!participant) return character
-            return {
+            return synchronizeCharacterResourceAdapters({
               ...character,
-              currentHp: participant.currentHp,
-              currentMp: participant.currentMp ?? character.currentMp,
-              ordem: character.ordem
-                ? {
-                    ...character.ordem,
-                    resources: {
-                      ...character.ordem.resources,
-                      health: { ...character.ordem.resources.health, current: participant.currentHp },
-                      effort: { ...character.ordem.resources.effort, current: participant.currentMp ?? character.ordem.resources.effort.current },
-                    },
-                  }
-                : character.ordem,
               updatedAt: Date.now(),
-            }
+            }, participant.currentHp, participant.currentMp ?? getCharacterCurrentMp(character))
           })
         : state.characters
       const note: SessionNote = {
@@ -577,22 +557,10 @@ function reducer(state: AppState, action: Action): AppState {
       const characters = adjustedParticipant?.characterId
         ? state.characters.map((character) => {
             if (character.id !== adjustedParticipant.characterId) return character
-            return {
+            return synchronizeCharacterResourceAdapters({
               ...character,
-              currentHp: adjustedParticipant.currentHp,
-              currentMp: adjustedParticipant.currentMp ?? character.currentMp,
-              ordem: character.ordem
-                ? {
-                    ...character.ordem,
-                    resources: {
-                      ...character.ordem.resources,
-                      health: { ...character.ordem.resources.health, current: adjustedParticipant.currentHp },
-                      effort: { ...character.ordem.resources.effort, current: adjustedParticipant.currentMp ?? character.ordem.resources.effort.current },
-                    },
-                  }
-                : character.ordem,
               updatedAt: Date.now(),
-            }
+            }, adjustedParticipant.currentHp, adjustedParticipant.currentMp ?? getCharacterCurrentMp(character))
           })
         : state.characters
       return { ...state, combats, characters }
@@ -649,6 +617,7 @@ function reducer(state: AppState, action: Action): AppState {
     }
 
     case 'REWARDS/GRANT': {
+      if (state.rewardEvents.some((event) => event.id === action.event.id)) return state
       const grants = action.event.grants
       const characters = state.characters.map(c => {
         const g = grants.find(x => x.characterId === c.id)
@@ -769,7 +738,7 @@ function reducer(state: AppState, action: Action): AppState {
     toggleLoop: () => void
     upsertRewardRule: (rule: RewardRule) => void
     deleteRewardRule: (ruleId: string) => void
-  grantRewards: (sceneId: string, combatId: string | null, grants: RewardGrant[], notes?: string) => RewardEvent
+  grantRewards: (sceneId: string, combatId: string | null, grants: RewardGrant[], notes?: string, eventId?: string) => RewardEvent
   addDiceLog: (entry: Omit<DiceLogEntry, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) => DiceLogEntry
   submitSessionFeedback: (feedback: Omit<SessionFeedback, 'id' | 'createdAt'>) => SessionFeedback
   setRecordingConsent: (consent: Omit<RecordingConsent, 'id'> & { id?: string }) => RecordingConsent
@@ -1022,28 +991,18 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
           lifeStatus: data.lifeStatus ?? 'active',
           history: data.history ?? [],
         }
-        const character: Character = {
-          ...base,
-          currentHp: clamp(base.currentHp ?? getCharacterMaxHp(base as Character), 0, getCharacterMaxHp(base as Character)),
-          currentMp: clamp(base.currentMp ?? getCharacterMaxMp(base as Character), 0, getCharacterMaxMp(base as Character)),
-        }
+        const character = synchronizeCharacterResourceAdapters(base as Character)
         dispatch({ type: 'CHARACTER/UPSERT', character })
         return character
       },
       updateCharacter: (id, data) => {
         const existing = state.characters.find((c) => c.id === id)
         if (!existing) return
-        const character: Character = { ...existing, ...data, updatedAt: Date.now() }
+        const character = synchronizeCharacterResourceAdapters({ ...existing, ...data, updatedAt: Date.now() })
         assertCharacterMatchesCampaign(state.campaigns, character)
-        const maxHp = getCharacterMaxHp(character)
-        const maxMp = getCharacterMaxMp(character)
         dispatch({
           type: 'CHARACTER/UPSERT',
-          character: {
-            ...character,
-            currentHp: clamp(character.currentHp, 0, maxHp),
-            currentMp: clamp(character.currentMp, 0, maxMp),
-          },
+          character,
         })
       },
       deleteCharacter: (characterId) => dispatch({ type: 'CHARACTER/DELETE', characterId }),
@@ -1086,18 +1045,20 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
           .map((c) => {
             const maxHp = getCharacterMaxHp(c!)
             const maxMp = getCharacterMaxMp(c!)
+            const currentHp = getCharacterCurrentHp(c!)
+            const currentMp = getCharacterCurrentMp(c!)
             return {
               id: createId(),
               characterId: c!.id,
               name: c!.name,
               initiative: c!.skill,
-              currentHp: clamp(c!.currentHp, 0, maxHp),
+              currentHp,
               maxHp,
-              currentMp: clamp(c!.currentMp, 0, maxMp),
+              currentMp,
               maxMp,
               imageUri: c!.imageUri,
               isPlayer: c!.type === 'PLAYER',
-              isDefeated: c!.currentHp <= 0,
+              isDefeated: currentHp <= 0,
               activeConditions: c!.activeConditions,
             }
           })
@@ -1107,13 +1068,13 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
       endCombat: (combatId) => {
         const combat = state.combats.find((c) => c.id === combatId)
         dispatch({ type: 'COMBAT/END', combatId })
-        if (combat) {
+        if (combat?.isActive) {
           const rule = state.rewardTables[0] || { id: createId(), name: 'Padrão', criteria: '', xp: 50, gold: 20 }
           const participants = combat.participants.filter((participant) => participant.isPlayer && participant.characterId)
           if (participants.length > 0) {
             const grants: RewardGrant[] = participants.map((p) => ({ characterId: p.characterId!, xp: rule.xp, gold: rule.gold, items: [] }))
             const event: RewardEvent = {
-              id: createId(),
+              id: `combat-reward:${combat.id}`,
               sceneId: combat.sceneId,
               combatId: combat.id,
               createdAt: Date.now(),
@@ -1141,9 +1102,9 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
         dispatch({ type: 'REWARD_TABLE/UPSERT', rule: r })
       },
       deleteRewardRule: (ruleId) => dispatch({ type: 'REWARD_TABLE/DELETE', ruleId }),
-      grantRewards: (sceneId, combatId, grants, notes) => {
+      grantRewards: (sceneId, combatId, grants, notes, eventId) => {
         const event: RewardEvent = {
-          id: createId(),
+          id: eventId || createId(),
           sceneId,
           combatId,
           createdAt: Date.now(),

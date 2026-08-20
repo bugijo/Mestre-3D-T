@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ordemCompatibleRuleset, rollOrdemCompatible } from './ordemCompatible'
+import { deriveOrdemCompatibleResources, ordemCompatibleRuleset, rollOrdemCompatible } from './ordemCompatible'
 
 describe('ordem-compatible', () => {
   it('rola um d20 por ponto de atributo, mantém o maior e soma o bônus', () => {
@@ -22,5 +22,13 @@ describe('ordem-compatible', () => {
     expect(ordemCompatibleRuleset.character.resources.map((resource) => resource.shortLabel)).toEqual(['PV', 'PE', 'SAN'])
     expect(ordemCompatibleRuleset.capabilities).toMatchObject({ customSheetAllowed: true, commercialContentAllowed: false })
     expect(ordemCompatibleRuleset.theme.className).toBe('theme-paranormal')
+  })
+
+  it('deriva PV, PE e SAN a partir dos atributos canônicos', () => {
+    expect(deriveOrdemCompatibleResources({ agility: 1, intellect: 2, presence: 3, strength: 1, vigor: 2 })).toEqual({
+      health: { current: 18, max: 18 },
+      effort: { current: 12, max: 12 },
+      sanity: { current: 24, max: 24 },
+    })
   })
 })

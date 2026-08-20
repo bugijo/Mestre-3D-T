@@ -1,4 +1,4 @@
-import type { AppSnapshot } from '@/domain/models'
+import { synchronizeCharacterResourceAdapters, type AppSnapshot } from '@/domain/models'
 import { sanitizePersistedMediaUrl } from '@/lib/assets'
 import { normalizeCampaignSystem } from '@/lib/campaignSystems'
 import { createEmptyV1DomainState } from '@/domain/v1'
@@ -32,7 +32,7 @@ export function normalizeSnapshot(snapshot: AppSnapshot): AppSnapshot {
         }))
       : [],
     characters: Array.isArray(snapshot.characters)
-      ? snapshot.characters.map((character) => ({
+      ? snapshot.characters.map((character) => synchronizeCharacterResourceAdapters({
           ...character,
           imageUri: sanitizePersistedMediaUrl(character.imageUri),
           portraitUri: sanitizePersistedMediaUrl(character.portraitUri),

@@ -1,7 +1,22 @@
 import type { DiceRequest, DiceResult, Ruleset } from './types'
+import type { OrdemCompatibleCharacterData } from '@/domain/v1'
 
 function d20(random: () => number) {
   return Math.floor(random() * 20) + 1
+}
+
+export function deriveOrdemCompatibleResources(
+  attributes: OrdemCompatibleCharacterData['attributes'],
+): OrdemCompatibleCharacterData['resources'] {
+  const health = 12 + attributes.vigor * 3
+  const effort = 6 + attributes.presence * 2
+  const sanity = 15 + attributes.presence * 3
+
+  return {
+    health: { current: health, max: health },
+    effort: { current: effort, max: effort },
+    sanity: { current: sanity, max: sanity },
+  }
 }
 
 export function rollOrdemCompatible(request: DiceRequest, random: () => number = Math.random): DiceResult {
