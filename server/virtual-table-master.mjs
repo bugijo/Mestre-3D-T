@@ -124,7 +124,6 @@ async function main() {
     master.sessionCode = ready.code
     master.masterToken = ready.masterToken
     master.log(`Sessão criada: ${ready.code}`)
-    master.log(`Master Token: ${ready.masterToken}`)
     console.log(`\n>>> CÓDIGO DA SESSÃO: ${ready.code} <<<\n`)
 
     // Wait for participants

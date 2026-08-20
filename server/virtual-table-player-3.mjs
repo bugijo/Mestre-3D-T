@@ -167,7 +167,6 @@ async function main() {
     player.participantId = statusMsg.participant.id
     player.reconnectToken = statusMsg.participant.reconnectToken
     player.log(`Participante ID: ${player.participantId}`)
-    player.log(`Reconnect Token: ${player.reconnectToken}`)
 
     if (statusMsg.participant.status === 'pending') {
       const approvedMsg = await player.waitFor(m => m.type === 'player:status' && m.participant.status === 'approved')

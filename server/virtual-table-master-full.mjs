@@ -151,9 +151,7 @@ async function runMaster() {
     client.masterToken = ready.masterToken
     
     log('✅ SESSÃO CRIADA', `Código: ${client.sessionCode}`)
-    log('Master Token:', client.masterToken)
     console.log(`\n=== CÓDIGO DA SESSÃO: ${client.sessionCode} ===`)
-    console.log(`=== MASTER TOKEN: ${client.masterToken} ===`)
     console.log(`\nUse: SESSION_CODE=${client.sessionCode} node server/virtual-table-player-2-sim.mjs\n`)
 
     // Aguardar pelo menos 1 jogador e aprovar
@@ -477,7 +475,6 @@ async function runMaster() {
     
     log('Sessão encerrada.')
     log(`Código da sessão: ${client.sessionCode}`)
-    log(`Master Token: ${client.masterToken}`)
 
   } catch (err) {
     log('ERRO FATAL', err.message)

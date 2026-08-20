@@ -193,7 +193,7 @@ class MasterClient {
       case 'host:ready':
         this.sessionCode = msg.code
         this.masterToken = msg.masterToken
-        log(`🎯 Sessão criada! Código: ${msg.code}, MasterToken: ${msg.masterToken?.slice(0, 12)}...`)
+        log(`🎯 Sessão criada! Código: ${msg.code}`)
         log(`   Resumida: ${msg.resumed}`)
         break
       case 'player:status':

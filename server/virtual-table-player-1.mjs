@@ -168,7 +168,6 @@ async function main() {
     player.participantId = statusMsg.participant.id
     player.reconnectToken = statusMsg.participant.reconnectToken
     player.log(`Participante ID: ${player.participantId}`)
-    player.log(`Reconnect Token: ${player.reconnectToken}`)
     player.log(`Status inicial: ${statusMsg.participant.status}`)
 
     if (statusMsg.participant.status === 'pending') {
