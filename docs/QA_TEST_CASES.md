@@ -92,8 +92,8 @@ A tarefa específica `:app:assembleDebugAndroidTest` passa. A falha agregada nã
 | CI-ANDROID-001 | Workflow executa unitários, lint e gera APK no GitHub | Configuração revisada; workflow não disparado | PENDING |
 | CI-FIREBASE-001 | Firebase só roda manualmente e com segredo configurado | Revisão estática do workflow | PASS |
 | REG-UNIT-001 | Teste focado do helper mobile | 3/3 | PASS |
-| REG-FULL-001 | Suíte Vitest completa após integração dos lotes | Não executada nesta validação | PENDING |
-| REG-COV-001 | Thresholds de cobertura passam após integração | Não executado nesta validação | PENDING |
+| REG-FULL-001 | Suíte Vitest completa após integração dos lotes | `npm test` — 47 arquivos, 138 testes | PASS |
+| REG-COV-001 | Thresholds de cobertura passam após integração | `npm run test:coverage` — 52,34/49,57/41,82/38,59% | PASS |
 
 ## Critério de saída
 
@@ -104,4 +104,4 @@ Os testes automatizados deste lote estão aprovados, mas o mobile não deve ser 
 3. validar QR/LAN/reconexão entre aparelhos reais;
 4. validar o backend online real separadamente, caso faça parte do release;
 5. compilar e executar iOS em simulador e, depois, em dispositivo físico;
-6. executar a suíte completa e a cobertura sobre o estado integrado.
+6. manter a suíte completa e a cobertura como gates em cada nova integração.

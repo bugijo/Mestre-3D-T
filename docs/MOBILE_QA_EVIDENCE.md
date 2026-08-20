@@ -7,6 +7,8 @@ Este documento registra somente evidências observadas na validação local atua
 | Comando/verificação | Resultado observado |
 |---|---|
 | `npm run typecheck` | PASS |
+| `npm test` | PASS — 47 arquivos, 138 testes |
+| `npm run test:coverage` | PASS — linhas 52,34%; statements 49,57%; funções 41,82%; branches 38,59% |
 | `npm test -- src/config/env.test.ts` | PASS — 1 arquivo, 3 testes |
 | `npm run test:lan` | PASS — aprovação, projeção privada, palco, deduplicação, autorização, concorrência, encerramento e reconexão |
 | `npm run test:playwright` | PASS final — 10/10 |
@@ -139,6 +141,5 @@ Foi comprovado apenas que os workflows são YAML válido e contêm os gates prev
 - iPhone/iPad físico;
 - instalação/atualização offline da PWA;
 - Firefox ou WebKit;
-- suíte Vitest completa/cobertura após integração de todos os lotes.
 
 Esses itens devem permanecer como `PENDENTE / NÃO EXECUTADO` até existirem logs ou artefatos verificáveis de uma nova execução.

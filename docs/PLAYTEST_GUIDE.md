@@ -1,373 +1,202 @@
-# Guia de Playtest — Dungeon Keeper V1 Presencial
+# Guia de playtest presencial — V1
 
-> Para Mestres que vão testar a plataforma com um grupo presencial.
+Este guia é um roteiro para uma mesa física com **1 Mestre e 3 jogadores**. Os itens abaixo não são alegações de aprovação: cada caixa deve ser preenchida durante uma execução real com quatro aparelhos na mesma rede.
 
----
+## 1. Topologia mínima
 
-## 1. Antes de começar
+- 1 computador do Mestre;
+- 3 celulares, um para cada jogador;
+- rede Wi-Fi privada e confiável;
+- TV ou projetor opcional para o Palco;
+- Node.js e dependências do projeto instaladas no computador do Mestre.
 
-Você precisa de:
+Use uma rede em que os aparelhos possam conversar entre si. Desative isolamento de clientes/AP, VPN e troca automática para dados móveis durante o teste. Não encaminhe a porta 4173 no roteador e não exponha o servidor diretamente à internet.
 
-- Um **computador** (Windows, Mac ou Linux) na mesma rede Wi-Fi do grupo
-- **Celulares** dos jogadores conectados na mesma rede
-- Um **projetor ou TV** (opcional, mas recomendado para o Palco)
+## 2. Preparação
 
----
-
-## 2. Iniciar o servidor
-
-### No computador do Mestre:
-
-1. Abra o terminal (Prompt de Comando no Windows, Terminal no Mac/Linux)
-2. Navegue até a pasta do projeto:
-   ```
-   cd app
-   ```
-3. Execute:
-   ```
-   npm run dev:lan
-   ```
-4. Você verá:
-   ```
-   Mestre: http://localhost:4173/session
-   LAN: http://192.168.X.X:4173
-   ```
-
-**Pronto!** O servidor está rodando.
-
----
-
-## 3. Abrir a aplicação no PC
-
-Abra o navegador no computador do Mestre e acesse:
-
-```
-http://localhost:4173
-```
-
-Clique em **"Iniciar Sessão"** no menu ou vá direto para:
-
-```
-http://localhost:4173/session
-```
-
----
-
-## 4. Abrir no celular dos jogadores
-
-Cada jogador abre o navegador do celular e digita o endereço que aparece no terminal:
-
-```
-http://192.168.X.X:4173
-```
-
-Substitua `192.168.X.X` pelo número que aparece no terminal.
-
-**Ou:** o Mestre pode mostrar um QR Code na tela — é só apontar a câmera do celular.
-
----
-
-## 5. Carregar a demonstração
-
-A aplicação já vem com uma campanha de demonstração:
-
-**"O Caso de Santa Aurora"**
-
-- 3 personagens prontos (Lia, Caio e Tainá)
-- 2 cenas (Arquivo Municipal, Subsolo da Estação Aurora)
-- 1 NPC (Dra. Ester Vale)
-- 1 criatura (Eco sem Origem)
-
-Para começar:
-
-1. Clique em **"Iniciar Sessão"** na página inicial
-2. Selecione **"O Caso de Santa Aurora"**
-3. A sessão será iniciada automaticamente com a primeira cena
-
----
-
-## 6. Fluxo da sessão
-
-### Mestre:
-
-1. Na página da sessão, clique em **"Abrir mesa na rede"**
-2. Um código de 6 letras/números aparece na tela
-3. Os jogadores entram com o código ou escaneiam o QR
-4. Quando os pedidos aparecerem, escolha o personagem e clique em **"Aprovar"**
-5. Use a **Barra do Diretor** para apresentar conteúdo:
-
-| Botão | O que faz |
-|-------|-----------|
-| Cena | Mostra a cena atual para os jogadores |
-| NPC | Revela um NPC |
-| Mapa | Exibe o mapa da cena |
-| Combate | Ativa o modo de combate |
-| Som | Notifica mudança de áudio |
-| Recompensa | Concede recompensa ao grupo |
-| Mensagem | Envia texto (público ou privado) |
-
-### Para enviar mensagem secreta:
-
-1. No campo "Destinatário", selecione o jogador
-2. Digite a mensagem
-3. Clique em **"Enviar"**
-4. Apenas o jogador selecionado recebe
-
-### Para iniciar combate:
-
-1. Clique no botão **"INICIAR COMBATE"** (canto inferior direito)
-2. O CombatTracker abre no centro da tela
-3. Avance turnos e gerencie participantes
-
-### Para encerrar a sessão:
-
-1. Clique em **"Encerrar Sessão"** (topo da página)
-2. Confirme — o estado é salvo automaticamente
-
-### Jogadores:
-
-1. Abra o navegador no celular
-2. Digite o endereço mostrado pelo Mestre
-3. Digite seu nome e clique em **"Solicitar entrada"**
-4. Aguarde a aprovação do Mestre
-5. Pronto! Você vê:
-   - Seus pontos de vida (PV), esforço (PE) e sanidade (SAN)
-   - A cena atual (Palco)
-   - Seu inventário e habilidades
-   - Rolador de dados
-   - Mensagens do Mestre
-
-### Rolando dados:
-
-1. Selecione o atributo (Agilidade, Intelecto, etc.)
-2. Adicione bônus se necessário
-3. Escolha visibilidade (Pública ou Só Mestre)
-4. Clique em **"Rolar"**
-5. O resultado aparece na tela
-
----
-
-## 7. Problemas comuns
-
-| Problema | Solução |
-|----------|---------|
-| "Servidor LAN indisponível" | Execute `npm run dev:lan` no terminal |
-| Celular não conecta | Verifique se está na mesma rede Wi-Fi |
-| Personagem não aparece | Peça ao Mestre para aprovar novamente |
-| Áudio não toca | Clique em "Ativar som" no celular |
-| Tela travou | Atualize a página (F5) — a reconexão é automática |
-| Código não funciona | Gere um novo clicando em "Abrir mesa na rede" novamente |
-
----
-
-## 8. Encerrando
-
-Para encerrar o servidor no computador:
-
-1. No terminal, pressione **Ctrl+C**
-2. Confirme com **S** se perguntar
-
----
-
-## 9. Teste rápido (para desenvolvedores)
+No computador do Mestre:
 
 ```bash
-# Servidor LAN + Vite dev (recomendado)
-npm run dev:lan
-
-# Testes automatizados
-npm test
-
-# Teste de protocolo LAN
-node server/lan-smoke.mjs
-
-# Playtest completo (1 Mestre + 3 jogadores, automático)
-node server/playtest-e2e.mjs
-
-# Browser smoke (precisa de build)
-npm run build && node .tools/qa-browser-smoke.mjs
+cd /caminho/para/RPG/app
+npm ci
 ```
 
----
+Antes de reunir a mesa, confirme:
 
-## 10. PRIMEIRO TESTE REAL — PC + Celulares
+- [ ] os quatro aparelhos estão na mesma rede Wi-Fi;
+- [ ] o firewall permite conexões do Node.js na rede privada;
+- [ ] há três personagens distintos disponíveis para atribuição;
+- [ ] o navegador dos celulares tem câmera/QR habilitados;
+- [ ] o conteúdo de áudio usado no teste é próprio ou autorizado e acessível pelos celulares;
+- [ ] nenhum token, senha ou arquivo de ambiente será fotografado ou registrado na evidência.
 
-> Instrução passo a passo para seu primeiro teste com uma mesa real.
+## 3. Servidor para uma mesa real
 
-### O que testar
-
-Validar o fluxo completo: Mestre no PC, 1 a 3 jogadores nos celulares, tudo na mesma rede Wi-Fi.
-
-### Pré-requisitos
-
-- Computador (PC ou notebook) com Node.js instalado
-- 1 a 3 celulares (Android ou iOS) na **mesma rede Wi-Fi** do PC
-- Navegador moderno em todos os dispositivos (Chrome, Edge, Safari)
-
-### Passo a passo
-
-#### 1. Iniciar o servidor no PC
-
-Abra o terminal e execute:
+Use:
 
 ```bash
-cd /caminho/para/o/projeto/app
-npm run dev:lan
+npm run playtest:lan
 ```
 
-O terminal vai mostrar algo como:
+Esse script executa, em sequência:
 
+```text
+npm run build
+npm run serve:lan
 ```
+
+Assim, a mesa usa um build web fresco servido pelo caminho de produção, sem depender do middleware de desenvolvimento do Vite. Se o build falhar, corrija a falha antes do playtest.
+
+O terminal deve informar endereços semelhantes a:
+
+```text
 Mestre: http://localhost:4173/session
-LAN: http://192.168.1.100:4173
+LAN: http://192.168.X.X:4173
 WebSocket: ws://0.0.0.0:4173/ws
 ```
 
-**Importante:** Anote o endereço `192.168.X.X:4173` — é ele que os celulares vão usar.
+Use exatamente o endereço LAN mostrado no terminal. Mais de uma interface pode aparecer; escolha o IP pertencente à mesma rede Wi-Fi dos celulares.
 
----
+### Quando usar `npm run dev:lan`
 
-#### 2. Abrir o Mestre no PC
+`npm run dev:lan` é destinado ao desenvolvimento, com middleware Vite, transformação de módulos e atualização durante a edição. Use-o apenas enquanto estiver programando e somente em rede confiável.
 
-Abra o navegador no PC e acesse:
+Para mesa real, prefira `npm run playtest:lan`. Nenhum dos comandos transforma o computador em um serviço público endurecido; mantenha a porta restrita à LAN privada.
 
-```
-http://localhost:4173/session
-```
+## 4. Abrir a mesa
 
-Você verá a tela **"Iniciar Sessão"** com a campanha **"O Caso de Santa Aurora"**.
+1. No computador, abra `http://localhost:4173/session`.
+2. Escolha ou carregue a campanha de teste.
+3. Inicie a sessão presencial.
+4. Clique em **Abrir mesa na rede**.
+5. Confirme que aparecem o QR, a URL LAN e um código de sessão de **oito caracteres**.
+6. Verifique que a URL do QR começa com o IP LAN correto, e não com `localhost` nem com `capacitor://localhost`.
 
----
-
-#### 3. Iniciar sessão e abrir LAN
-
-1. Clique no card **"O Caso de Santa Aurora"** para iniciar a sessão
-2. No painel **"Mesa presencial LAN"**, clique em **"Abrir mesa na rede"**
-3. Aparecerão:
-   - Um **QR Code** (canto esquerdo)
-   - Um **código de 6 letras/números** (ex: `AB3XYZ`)
-   - A **URL de entrada** (ex: `http://192.168.1.100:4173/join/AB3XYZ`)
-   - O status **"LAN conectada"** no canto superior direito
-
----
-
-#### 4. Entrar com os celulares
+## 5. Entrada e aprovação dos três jogadores
 
 Em cada celular:
 
-1. Abra o navegador
-2. Digite o endereço `http://192.168.1.100:4173` (o número que apareceu no terminal)
-3. Você verá a página de entrada da sessão
-4. Digite o **nome do jogador**
-5. Digite o **código de 6 caracteres** que aparece na tela do Mestre
-6. Clique em **"Solicitar entrada"**
+1. Escaneie o QR com a câmera.
+2. Confirme que o navegador abre `/join/<CODIGO>` no endereço LAN do computador.
+3. Informe um nome de jogador diferente.
+4. Toque em **Solicitar entrada**.
 
-**Alternativa:** O Mestre pode mostrar o QR Code — nos celulares, use o app da câmera para escanear (a maioria escaneia QR direto sem app extra).
+No computador do Mestre:
 
----
+1. Aguarde os três pedidos aparecerem.
+2. Associe um personagem distinto a cada jogador.
+3. Aprove os três pedidos individualmente.
+4. Confirme que cada celular mostra apenas o personagem e os recursos atribuídos a ele.
 
-#### 5. Aprovar jogadores no PC
+## 6. Checklist físico objetivo — 1M+3J
 
-No PC do Mestre:
+Marque `PASS` somente depois de observar o resultado nos quatro aparelhos. Em caso de falha, registre passos, navegador, sistema operacional e mensagem visível, sem copiar storage ou tokens.
 
-1. No painel **"Pedidos de entrada"**, você verá cada jogador que pediu para entrar
-2. Para cada um:
-   - Selecione o **personagem** no menu (Lia, Caio ou Tainá)
-   - Clique em **"Aprovar"**
-3. Quando aprovados, eles aparecem na lista **"Na mesa"** com um ponto verde se conectados
+| ID | Ação | Resultado esperado | Resultado |
+|---|---|---|---|
+| FIS-01 | Abrir a mesa no computador | Servidor responde, sessão abre e status LAN fica conectado | PENDENTE |
+| FIS-02 | Escanear o QR nos três celulares | Cada câmera abre a URL LAN e o código correto de oito caracteres | PENDENTE |
+| FIS-03 | Enviar três pedidos e aprová-los | Mestre vê 3 pedidos; cada jogador recebe um personagem diferente | PENDENTE |
+| FIS-04 | Conferir fichas | Cada jogador vê somente seus PV/PE/SAN, inventário e habilidades | PENDENTE |
+| FIS-05 | Apresentar uma cena no Palco | Os três celulares mudam para a mesma cena sem refresh manual | PENDENTE |
+| FIS-06 | Revelar um NPC ou imagem | O conteúdo aparece nos três jogadores e permanece após refresh | PENDENTE |
+| FIS-07 | Enviar segredo ao jogador 2 | Jogador 2 recebe; jogadores 1 e 3 não recebem nem após reconectar | PENDENTE |
+| FIS-08 | Apresentar mapa, posicionar/mover tokens e ativar fog | Os três recebem mapa/tokens; apenas áreas reveladas ficam visíveis | PENDENTE |
+| FIS-09 | Alterar zoom/pan, fog e tokens | Atualizações chegam sem expor estado oculto do Mestre | PENDENTE |
+| FIS-10 | Iniciar combate e avançar iniciativa/rodada/turno | Modo tático e participante atual sincronizam nos três celulares | PENDENTE |
+| FIS-11 | Alterar PV/recursos e encerrar combate | Estado permitido sincroniza e Palco volta ao modo narrativo | PENDENTE |
+| FIS-12 | Fazer uma rolagem pública | Mestre e jogadores autorizados recebem um único resultado | PENDENTE |
+| FIS-13 | Fazer uma rolagem privada | Somente jogador autor e Mestre recebem o resultado | PENDENTE |
+| FIS-14 | Conceder recompensa | Recompensa aparece uma vez e o histórico/progresso correto é atualizado | PENDENTE |
+| FIS-15 | Dar refresh após a recompensa | Recompensa e evento não são duplicados | PENDENTE |
+| FIS-16 | Desconectar jogador 1 e mudar o Palco | Mestre vê desconexão; demais jogadores continuam normalmente | PENDENTE |
+| FIS-17 | Reconectar jogador 1 | Mesmo participante/personagem retorna no estado atual, sem eventos duplicados | PENDENTE |
+| FIS-18 | Parar e reiniciar o servidor | Estado crítico persistido volta sem recriar recompensa ou perder histórico | PENDENTE |
+| FIS-19 | Enviar feedback pelos três jogadores | Cada avaliação e tags são registradas uma vez | PENDENTE |
+| FIS-20 | Testar áudio | Após gesto de ativação, play/pause/stop, volume e loop funcionam nos aparelhos | PENDENTE |
+| FIS-21 | Encerrar a sessão | Três jogadores recebem encerramento e resumo/histórico permanecem após restart | PENDENTE |
 
----
+### Procedimento de reconexão
 
-#### 6. O que o jogador vê no celular
+1. Com uma cena ou mapa visível, desligue o Wi-Fi do jogador 1.
+2. No Mestre, apresente outra cena ou altere mapa/fog/tokens.
+3. Religue o Wi-Fi e reabra a mesma URL no mesmo perfil do navegador.
+4. Confirme o mesmo participante, personagem, estado atual e histórico permitido.
+5. Conte eventos de dado e recompensa antes/depois para detectar duplicação.
 
-Após a aprovação, o celular mostra:
+### Procedimento de restart
 
-- **Nome do personagem** e seus recursos (PV, PE, SAN)
-- **Cena atual** — o que o Mestre apresentar no Palco
-- **Rolador de dados** — para fazer testes
-- **Botão de dados** com opção de visibilidade (pública ou só Mestre)
-- Mensagens do Mestre
+1. Registre o código, Palco, combate encerrado, uma recompensa e o histórico visível.
+2. Encerre o servidor com `Ctrl+C`.
+3. Execute novamente `npm run playtest:lan`.
+4. Reabra a sessão usando o mesmo perfil do navegador do Mestre.
+5. Reconecte os jogadores e compare o estado com o registro anterior.
 
----
+Não apague `.data/lan-sessions.json` entre os dois passos; o objetivo é testar persistência real.
 
-#### 7. Testar as ações do Mestre
+### Procedimento de áudio
 
-No PC, use a **Barra do Diretor** (acima do conteúdo principal):
+1. Use mídia própria/autorizada cuja URL seja alcançável por todos os aparelhos.
+2. Em cada celular, toque em **Ativar som** quando solicitado; navegadores móveis bloqueiam autoplay sem gesto.
+3. Valide play, pause, stop, volume e loop.
+4. Não use uma URL `blob:` criada apenas no computador: esse endereço é local ao navegador e não pode ser reproduzido pelos celulares.
 
-| O que fazer | Como | Resultado esperado |
-|-------------|------|-------------------|
-| **Apresentar cena** | Clique em "Cena" | Todos os celulares mostram a cena |
-| **Revelar NPC** | Clique em "NPC" | Todos veem a imagem/texto do NPC |
-| **Enviar segredo** | Selecione um jogador no campo "Destinatário" e clique em "Enviar Mensagem" | Só aquele jogador recebe |
-| **Rolar dados (Mestre)** | Use o rolador no painel direito | O resultado aparece para todos (público) ou só você (privado) |
-| **Iniciar combate** | Clique no botão "INICIAR COMBATE" | O modo combate abre no PC e os celulares recebem a atualização |
-| **Conceder recompensa** | Clique em "Recompensa" | Todos recebem a notificação |
-| **Encerrar sessão** | Clique em "Encerrar Sessão" no topo | Todos recebem "sessão encerrada" |
+## 7. Registro mínimo da sessão
 
----
+Preencha após o teste:
 
-#### 8. Testar ações do jogador
+```text
+Mestre — SO/navegador:
+Jogador 1 — aparelho/SO/navegador:
+Jogador 2 — aparelho/SO/navegador:
+Jogador 3 — aparelho/SO/navegador:
+Roteador/rede:
+IP LAN utilizado:
+Build/commit local:
+Itens PASS:
+Itens FAIL:
+Passos para reproduzir cada falha:
+Logs anexados sem credenciais:
+```
 
-No celular do jogador:
+Não registre tokens de reconexão, conteúdo integral do `localStorage`, senhas ou variáveis de ambiente.
 
-- **Rolar dados:** Escolha o atributo, ajuste bônus, escolha visibilidade, clique em "Rolar"
-- O Mestre vê o resultado no painel de dados (à direita na interface do PC)
-- Se a rolagem for **privada** (só Mestre), os outros jogadores NÃO veem
+## 8. Problemas comuns
 
----
+| Sintoma | Verificação segura |
+|---|---|
+| Celular não abre a URL | Confirme mesma rede, IP correto, firewall privado e isolamento de clientes desativado |
+| QR abre `localhost` | Feche a mesa, confirme `/api/lan-info` e gere novo QR usando o endereço LAN |
+| Pedido não aparece | Confirme status WebSocket, código de oito caracteres e ausência de VPN/dados móveis |
+| Reconexão cria novo jogador | Reuse o mesmo navegador/perfil; registre o caso antes de tentar novamente |
+| Áudio não inicia | Faça um gesto em **Ativar som** e confirme que a mídia é acessível pelo celular |
+| Estado antigo após restart | Confirme que o mesmo diretório `.data` foi preservado e que só um servidor usa a porta |
+| Porta 4173 ocupada | Encerre o processo anterior; não altere porta durante o mesmo roteiro sem registrar |
 
-#### 9. Testar desconexão e reconexão
+## 9. Automação antes da mesa
 
-1. No celular, feche o navegador (ou desative o Wi-Fi)
-2. No PC, o ponto do jogador fica **amarelo** (reconectando)
-3. Reabra o navegador e entre novamente com o **mesmo nome e código**
-4. O jogador recupera automaticamente:
-   - Aprovação
-   - Personagem atribuído
-   - Cena atual
-   - Histórico de eventos da sessão
+Os comandos abaixo ajudam a detectar regressões, mas não substituem o checklist físico:
 
----
+```bash
+npm run typecheck
+npm test
+npm run test:coverage
+npm run test:security
+npm run test:lan
+node server/playtest-e2e.mjs
+npm run test:load
+npm run test:performance
+npm run test:degraded
+npm run test:playwright
+npm run build:mobile
+```
 
-#### 10. Verificações de segurança
+Execute as suítes sequencialmente quando compartilharem porta ou artefatos de build.
 
-Enquanto testa, confirme que:
+## 10. Encerramento
 
-- [ ] **Jogador NÃO pode ver** os PVs/recursos de outro jogador
-- [ ] **Jogador NÃO pode receber** mensagem secreta destinada a outro
-- [ ] **Jogador NÃO pode** encerrar a sessão
-- [ ] **Jogador NÃO pode** alterar personagem de outro jogador
-- [ ] **Após refresh** (F5 no celular), o jogador recupera o estado sem duplicar eventos
-- [ ] **Recompensa** concedida aparece apenas uma vez, mesmo após refresh
-
----
-
-#### 11. Checklists rápidas
-
-##### Checklist do Mestre (antes do teste)
-
-- [ ] Node.js instalado (`node --version`)
-- [ ] Projeto na última versão (`git log -1` na branch `v1-presencial`)
-- [ ] Celulares na mesma rede Wi-Fi
-- [ ] Navegador atualizado no PC
-- [ ] `npm run dev:lan` rodando sem erros
-
-##### Checklist durante o teste
-
-- [ ] 1 jogador entra e vê o personagem
-- [ ] 3 jogadores entram simultaneamente
-- [ ] Mestre apresenta cena → todos recebem
-- [ ] Mestre envia segredo → só um jogador recebe
-- [ ] Jogador rola dados → Mestre vê resultado
-- [ ] Rolagem privada → outros jogadores não veem
-- [ ] Combate inicia → todos recebem
-- [ ] Jogador desconecta e reconecta → estado preservado
-- [ ] Sessão encerra → todos notificados
-
----
-
-#### 12. Após o teste
-
-1. No terminal do PC, pressione **Ctrl+C** para parar o servidor
-2. Os dados da sessão ficam salvos em `.data/lan-sessions.json`
-3. Para um novo teste, execute `npm run dev:lan` novamente
+1. Exporte ou anote somente a evidência necessária.
+2. Encerre a sessão pela interface.
+3. Pare o servidor com `Ctrl+C`.
+4. Classifique cada item como `PASS`, `FAIL` ou `NÃO EXECUTADO`.
+5. Mantenha todo item não observado como pendente.

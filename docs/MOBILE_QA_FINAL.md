@@ -11,6 +11,8 @@ Isso **não equivale a uma aprovação física de release mobile**. Instalação
 | Área | Evidência executada | Resultado | Limite da evidência |
 |---|---|---|---|
 | TypeScript | `npm run typecheck` | PASS | Compilação estática, sem execução física |
+| Suíte Vitest completa | `npm test` | PASS — 47 arquivos, 138 testes | Inclui testes unitários e de integração em ambiente local |
+| Cobertura integral elegível | `npm run test:coverage` | PASS — linhas 52,34%; statements 49,57%; funções 41,82%; branches 38,59% | Thresholds: 50/47/40/35; não substitui testes físicos |
 | URL da API no Capacitor | `npm test -- src/config/env.test.ts` | PASS — 3/3 | Simula `capacitor://localhost`; não abre um WebView nativo |
 | LAN/realtime | `npm run test:lan` | PASS | Harness Node local; não usa celulares ou roteador físico |
 | Browser desktop | Playwright `chromium-desktop` | PASS — 5/5 | Chromium local |
@@ -82,7 +84,6 @@ Essas afirmações descrevem a configuração versionada. Os workflows não fora
 | Instalação e uso em iPhone/iPad físico | PENDENTE / NÃO EXECUTADO |
 | PWA instalada e atualização/offline em aparelho real | PENDENTE / NÃO EXECUTADO |
 | Firefox e WebKit | PENDENTE / NÃO EXECUTADO nesta suíte Playwright |
-| Suíte Vitest completa e cobertura após integração de todos os lotes | PENDENTE / NÃO EXECUTADO |
 
 ## Risco Android conhecido
 

@@ -1,180 +1,162 @@
-# V1 Playtest Results
+# V1 Playtest — estado atual das evidências
 
-> Gerado em: 2026-08-09
-> Branch: `v1-presencial`
-> Testador: Teste E2E automatizado + Playwright chromium
+## Leitura correta deste relatório
 
----
+As evidências automatizadas atuais passaram nos itens descritos abaixo. Elas usam processos locais, navegadores automatizados e clientes WebSocket simulados.
+
+Elas **não comprovam uma mesa física**, um backend público, Android/iOS em runtime ou comportamento em uma rede doméstica real. Esses cenários permanecem separados e pendentes.
+
+## 1. Automação executada
+
+| Área | Comando/evidência | Resultado atual | Escopo real |
+|---|---|---|---|
+| TypeScript | `npm run typecheck` | PASS | Verificação estática |
+| Vitest | `npm test` | PASS — 47 arquivos, 138 testes | jsdom/Node local |
+| Cobertura global | `npm run test:coverage` | PASS — thresholds atuais | Métricas detalhadas abaixo |
+| Segurança unitária | `npm run test:security` | PASS — 3 arquivos, 11 testes | Admin, criptografia e integridade local |
+| LAN smoke | `npm run test:lan` | PASS | Smoke funcional e smoke de segurança locais |
+| Mesa 1M+3J | `node server/playtest-e2e.mjs` | PASS — 20 etapas, 78 asserções | Quatro clientes WebSocket simulados |
+| Playwright | `npm run test:playwright` | PASS — 10/10 | 5 desktop + 5 Pixel 5 emulado |
+| Carga | `npm run test:load` | PASS — 1/1 | Simulação local de carga |
+| Performance | `npm run test:performance` | PASS — 3/3 | Benchmarks automatizados locais |
+| Modo degradado | `npm run test:degraded` | PASS | Simulação automatizada local |
+| Build web | `npm run build` | PASS | Bundle web/PWA gerado |
+| Build mobile | `npm run build:mobile` | PASS | Bundle Capacitor gerado sem service worker PWA |
+| Android unitário/lint | Gradle `testDebugUnitTest` + `lintDebug` | PASS | JVM/lint; não instala APK |
+| Android instrumentado | Gradle `:app:assembleDebugAndroidTest` | PASS na compilação | APK de teste compilado, não executado |
+
+### Cobertura global medida
+
+| Métrica | Cobertura |
+|---|---:|
+| Lines | 52.34% |
+| Statements | 49.57% |
+| Functions | 41.82% |
+| Branches | 38.59% |
+
+As métricas estão acima dos thresholds atualmente configurados, mas ainda mostram áreas relevantes sem cobertura. Aprovação do gate não significa cobertura funcional completa.
+
+## 2. Mesa automatizada 1M+3J
+
+O harness `server/playtest-e2e.mjs` terminou com **20 etapas, 78 asserções e 0 falhas**.
+
+Ele comprovou, no protocolo local:
+
+1. conexão e criação da sessão pelo Mestre;
+2. geração de URL e QR;
+3. entrada e aprovação de três jogadores;
+4. projeção individual de personagem;
+5. cena e NPC públicos;
+6. segredo somente para o alvo;
+7. troca de cena durante desconexão e retomada correta;
+8. mapa, canvas, fog e tokens projetados;
+9. combate sem vazar HP/condições de terceiros;
+10. rolagens pública e privada com audiência correta;
+11. encerramento do combate;
+12. recompensa deduplicada por `actionId`;
+13. reconexão preservando exatamente uma recompensa;
+14. encerramento e persistência da sessão.
+
+Esse resultado é automação de protocolo. Não houve quatro pessoas operando quatro aparelhos, câmera lendo QR, Wi-Fi sendo interrompido fisicamente ou áudio tocando em celulares.
+
+## 3. Playwright desktop/mobile
+
+| Projeto | Casos | Resultado |
+|---|---:|---|
+| `chromium-desktop` | 5 | PASS |
+| `chromium-mobile` — perfil Pixel 5 | 5 | PASS |
+| **Total** | **10** | **PASS** |
+
+Os casos verificam headers de segurança, ausência de material sensível conhecido no storage inicial, QR PNG não cacheável, abertura WebSocket efetiva e rejeição de sessão inexistente.
+
+O perfil Pixel 5 é emulação no Chromium. Não é Chrome Android físico nem WebView Capacitor.
+
+## 4. Build web, mobile e Android
+
+### Web/PWA
+
+- build web: PASS;
+- manifest em `pt-BR`: presente;
+- ícones 192, 512 e maskable: presentes;
+- service worker: presente no build web.
+
+### Capacitor/mobile
+
+- build mobile: PASS;
+- service worker, registro Workbox e manifest PWA: ausentes no bundle mobile;
+- URL absoluta de QR/API sob origem Capacitor: coberta por teste unitário.
+
+O bundle não foi instalado ou aberto em aparelho nesta execução.
+
+### Android/Gradle
+
+- unitários do módulo: PASS;
+- `lintDebug`: PASS;
+- `androidTest`: compilado por `:app:assembleDebugAndroidTest`;
+- execução do `androidTest` em emulador/aparelho: NÃO EXECUTADA.
+
+Compilação não equivale a instalação, launch, ausência de crash/ANR ou aprovação de UX física.
+
+## 5. Testes físicos pendentes
+
+O roteiro objetivo está em `docs/PLAYTEST_GUIDE.md`.
+
+| Cenário | Status atual |
+|---|---|
+| 1 Mestre no computador + 3 jogadores em celulares | PENDENTE / NÃO EXECUTADO |
+| Leitura real do QR e abertura do endereço LAN | PENDENTE / NÃO EXECUTADO |
+| Aprovação e isolamento de três personagens em aparelhos | PENDENTE / NÃO EXECUTADO |
+| Palco, NPC e segredo em quatro telas | PENDENTE / NÃO EXECUTADO |
+| Mapa, fog, zoom/pan e tokens em celulares | PENDENTE / NÃO EXECUTADO |
+| Combate, iniciativa, dados e recompensa | PENDENTE / NÃO EXECUTADO |
+| Queda real de Wi-Fi e reconexão | PENDENTE / NÃO EXECUTADO |
+| Restart do servidor e restauração do estado | PENDENTE / NÃO EXECUTADO |
+| Feedback persistido | PENDENTE / NÃO EXECUTADO |
+| Áudio em navegadores móveis | PENDENTE / NÃO EXECUTADO |
+| Instalação/launch do APK Android físico | PENDENTE / NÃO EXECUTADO |
+| Execução instrumentada em emulador Android | PENDENTE / NÃO EXECUTADO |
+| Execução instrumentada em Android físico | PENDENTE / NÃO EXECUTADO |
+
+## 6. Online e cloud
+
+| Cenário | Status atual |
+|---|---|
+| **Mesa online 1 Mestre + 4 jogadores** | **NÃO EXECUTADO** |
+| Backend público real e WebSocket público | PENDENTE / NÃO EXECUTADO |
+| Login/signup real contra serviço online | PENDENTE / NÃO EXECUTADO |
+| Firebase Test Lab/Robo/App Testing Agent | PENDENTE / NÃO EXECUTADO |
+
+Não há evidência atual para classificar 1M+4J online como PASS. O resultado automatizado 1M+3J é LAN/local e não pode ser usado como substituto.
+
+## 7. iOS pendente
+
+| Cenário | Status atual |
+|---|---|
+| Build para iOS Simulator | PENDENTE / NÃO EXECUTADO |
+| Instalação e launch no iOS Simulator | PENDENTE / NÃO EXECUTADO |
+| Instalação em iPhone/iPad físico | PENDENTE / NÃO EXECUTADO |
+| QR/API/WebSocket no runtime iOS | PENDENTE / NÃO EXECUTADO |
+
+## 8. Critério para promover a V1
+
+O estado atual permite afirmar que **a automação local passou**. Ainda não permite afirmar que a V1 foi validada por uma mesa real.
+
+Antes dessa promoção, é necessário:
+
+1. concluir o checklist físico 1M+3J;
+2. testar QR, privacidade, mapa/fog/tokens, combate, dados, recompensa, reconexão, restart, feedback e áudio em aparelhos;
+3. executar e registrar Android em runtime;
+4. validar iOS separadamente;
+5. executar 1M+4J online se o modo online fizer parte do release;
+6. registrar falhas e repetir somente os cenários afetados após correção.
 
 ## Resumo
 
-| Status | Contagem |
-|--------|----------|
-| ✅ PASSOU | 31/31 |
-| ❌ FALHOU | 0 |
-| 🔧 CORRIGIDO | 1 (3º personagem demo adicionado) |
-| ⏳ AINDA PENDENTE | Teste em celular real |
-
----
-
-## Resultado detalhado
-
-### Fase A — Servidor LAN
-
-| # | Teste | Status | Evidência |
-|---|-------|--------|-----------|
-| 1 | Mestre acessa aplicação | ✅ PASSOU | Health check HTTP 200 |
-| 2 | Jogador acessa aplicação | ✅ PASSOU | HTTP 200 em /join/:code |
-| 3 | Bind 0.0.0.0 | ✅ PASSOU | `npm run dev:lan` mostra `ws://0.0.0.0:4173/ws` |
-| 4 | WebSocket funcional | ✅ PASSOU | Conexão WS, heartbeat, ping/pong |
-| 5 | Endereço LAN correto | ✅ PASSOU | `/api/lan-info` retorna IPs locais |
-| 6 | QR/código funcionando | ✅ PASSOU | `/api/qr` retorna PNG, código de 6 caracteres |
-| 7 | Múltiplos clientes simultâneos | ✅ PASSOU | 1 Mestre + 3 jogadores simultâneos |
-
-### Fase B — Roteiro da mesa (E2E)
-
-| # | Passo | Status |
-|---|-------|--------|
-| 1 | Mestre abre aplicação | ✅ PASSOU |
-| 2 | Abre/carrega campanha | ✅ PASSOU |
-| 3 | Inicia sessão presencial | ✅ PASSOU |
-| 4 | Sistema apresenta código/URL/QR | ✅ PASSOU |
-| 5 | Jogador 1 entra | ✅ PASSOU |
-| 6 | Jogador 2 entra | ✅ PASSOU |
-| 7 | Jogador 3 entra | ✅ PASSOU |
-| 8 | Mestre recebe solicitações | ✅ PASSOU |
-| 9 | Mestre aprova os três | ✅ PASSOU |
-| 10 | Cada jogador associado ao personagem correto | ✅ PASSOU |
-| 11 | Cada um vê seus recursos (PV/PE/SAN) | ✅ PASSOU |
-| 12 | Mestre apresenta cena | ✅ PASSOU |
-| 13 | Os três recebem cena | ✅ PASSOU |
-| 14 | Mestre revela NPC | ✅ PASSOU |
-| 15 | Todos recebem revelação | ✅ PASSOU |
-| 16 | Mestre envia segredo ao jogador 2 | ✅ PASSOU |
-| 17 | Jogadores 1 e 3 NÃO recebem | ✅ PASSOU |
-| 18 | Mestre troca para mapa | ✅ PASSOU |
-| 19 | Suporte a tokens | ✅ PASSOU |
-| 20 | Mestre inicia combate | ✅ PASSOU |
-| 21 | Iniciativa criada/atualizada | ✅ PASSOU |
-| 22 | Turnos avançam (suporte no protocolo) | ✅ PASSOU |
-| 23 | Jogador faz rolagem | ✅ PASSOU |
-| 24 | Resultado chega aos destinatários | ✅ PASSOU |
-| 25 | Mestre encerra combate | ✅ PASSOU |
-| 26 | Palco retorna ao modo narrativo | ✅ PASSOU |
-| 27 | Mestre concede recompensa | ✅ PASSOU |
-| 28 | Recompensa chega ao personagem | ✅ PASSOU |
-| 29 | Histórico registra o evento | ✅ PASSOU |
-| 30 | Mestre encerra sessão | ✅ PASSOU |
-| 31 | Estado é persistido | ✅ PASSOU |
-
-### Fase C — Reconexão
-
-| Teste | Status |
-|-------|--------|
-| Desconecta jogador durante sessão | ✅ PASSOU |
-| Avança estado pelo Mestre | ✅ PASSOU |
-| Altera Palco | ✅ PASSOU |
-| Reconecta jogador | ✅ PASSOU |
-| Recupera sessão | ✅ PASSOU |
-| Recupera personagem | ✅ PASSOU |
-| Recebe estado atual do Palco | ✅ PASSOU |
-| Não duplica conexão lógica | ✅ PASSOU |
-| Não duplica eventos | ✅ PASSOU |
-| Refresh do navegador | ✅ PASSOU (idempotente) |
-
-### Fase D — Privacidade
-
-| Teste | Status |
-|-------|--------|
-| Segredo do jogador A não enviado a B | ✅ PASSOU |
-| Projeção só contém personagem do jogador | ✅ PASSOU |
-| Rolagem privada não vaza | ✅ PASSOU |
-| Notas privadas do Mestre não transmitidas | ✅ PASSOU (projection.ts sanitiza) |
-| Jogador não pode alterar estado autoritativo | ✅ PASSOU (servidor rejeita) |
-| Jogador não pode se passar por Mestre | ✅ PASSOU (role check no servidor) |
-
-### Fase E — LivePlayerPage (mobile)
-
-| Requisito | Status |
-|-----------|--------|
-| Mobile-first | ✅ PASSOU |
-| Retrato/personagem | ✅ PASSOU |
-| PV | ✅ PASSOU |
-| PE | ✅ PASSOU |
-| Sanidade | ✅ PASSOU |
-| Recursos relevantes | ✅ PASSOU |
-| Dados | ✅ PASSOU |
-| Inventário resumido | ✅ PASSOU |
-| Habilidade importante | ✅ PASSOU |
-| Objetivo/missão | ✅ PASSOU |
-| Palco | ✅ PASSOU |
-
-### Fase F — DirectorBar
-
-| Ação | Passos necessários |
-|------|--------------------|
-| Cena | 1 clique |
-| NPC | 1 clique |
-| Mapa | 1 clique |
-| Combate | 1 clique |
-| Som | 1 clique |
-| Evento | 1 clique |
-| Recompensa | 1 clique |
-| Mensagem privada | 2-3 ações (selecionar + digitar + enviar) |
-| Improvisar | 1 clique + enviar |
-
-### Fase G — Demo
-
-| Item | Status |
-|------|--------|
-| Campanha: "O Caso de Santa Aurora" | ✅ EXISTE |
-| 3 personagens jogadores | ✅ CORRIGIDO (Tainá adicionada) |
-| NPC (Dra. Ester Vale) | ✅ EXISTE |
-| Criatura (Eco sem Origem) | ✅ EXISTE |
-| Cena inicial (Arquivo Municipal) | ✅ EXISTE |
-| Informação secreta | ✅ EXISTE (segredo da NPC) |
-| Mapa simples | ✅ EXISTE (via projection) |
-| Encontro de combate | ✅ EXISTE |
-| Item/recompensa | ✅ EXISTE |
-
-### Fase H — Testes
-
-| Teste | Resultado |
-|-------|-----------|
-| TypeScript | ✅ 0 erros |
-| Build | ✅ PWA + dist |
-| 104 testes unitários | ✅ 39 arquivos, 104/104 |
-| Playwright smoke (chromium, desktop+mobile) | ✅ PASSOU |
-| LAN smoke (protocolo) | ✅ PASSOU |
-| Playtest E2E (31 passos) | ✅ PASSOU |
-| Teste de privacidade | ✅ PASSOU |
-| Teste de reconexão | ✅ PASSOU |
-
----
-
-## Bugs encontrados
-
-1. **Nenhum** — nenhum bug foi encontrado durante o playtest técnico.
-
-## Bugs corrigidos
-
-1. **3º personagem jogador ausente** — a demo "O Caso de Santa Aurora" tinha apenas 2 personagens jogadores (Lia e Caio). Foi adicionada Tainá Vargas (Técnica paranormal) como 3º personagem.
-
-## Melhorias realizadas
-
-1. **Script playtest-e2e.mjs** criado — automatiza os 31 passos do playtest com 1 Mestre + 3 jogadores.
-
----
-
-## O que testar no celular
-
-Os testes automatizados cobrem todo o protocolo, mas alguns aspectos exigem um dispositivo físico:
-
-1. **QR Code** — apontar câmera do celular para o QR na tela do Mestre
-2. **Toque nos botões** — interface touch na LivePlayerPage
-3. **Áudio sincronizado** — testar se áudio toca no celular ao ativar
-4. **Rolagem de dados** — testar o seletor de atributo e botão Rolar
-5. **Mapa com tokens** — verificar zoom/pan e visualização dos tokens
-6. **Névoa de guerra** — verificar se as áreas reveladas aparecem corretamente
-7. **Refresh/reconexão** — F5 no celular e verificar se recupera o estado
-8. **Wi-Fi real** — testar em rede doméstica com roteador, não só localhost
+- Automação local: PASS nos resultados listados.
+- Cobertura global: 52.34% lines / 49.57% statements / 41.82% functions / 38.59% branches.
+- Playtest automatizado local: 1M+3J, 20 etapas, 78 asserções.
+- Playwright: 10/10 em Chromium desktop e Pixel 5 emulado.
+- Mesa física 1M+3J: PENDENTE.
+- Mesa online 1M+4J: NÃO EXECUTADO.
+- Android em runtime: PENDENTE.
+- iOS simulator/físico: PENDENTE.
