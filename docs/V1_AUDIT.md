@@ -77,6 +77,8 @@ Nenhum critical permanece no código executado por padrão. Se um Supabase já t
 
 ### HIGH
 
+- A LAN usa HTTP/WS em claro. Qualquer agente capaz de observar a rede pode capturar códigos, tokens e conteúdo privado; o playtest deve ocorrer em rede doméstica confiável e isolada.
+- Access token, token de Mestre e tokens de retomada são bearer tokens persistidos em `localStorage`; uma execução de script no mesmo origin pode capturá-los.
 - Vite 5 permanece em advisory HIGH do servidor de desenvolvimento; a correção indicada pelo audit é major. O playtest usa `npm run playtest:lan`/servidor de produção. Não exponha `dev`, `dev:public` ou `dev:lan` em rede não confiável.
 - A persistência ONLINE ainda faz replace de participantes sem transação e dedup de evento sem constraint/RPC atômica. É risco de integridade para uso público, não para LAN.
 
@@ -85,12 +87,11 @@ Nenhum critical permanece no código executado por padrão. Se um Supabase já t
 - `npm audit --omit=dev`: 2 moderates do React Router 6; uma envolve SSR hydration não usada pela SPA e outra open redirect por backslash. A correção completa requer React Router 7.
 - Audit completo: 6 moderates e 1 high, todos concentrados em toolchain/CLI e nos itens acima.
 - Access token online não possui refresh seguro; ao expirar, o servidor bloqueia novas ações privilegiadas e exige reconexão/login.
-- Tokens de Mestre/jogador permanecem em `localStorage`; qualquer XSS no mesmo origin pode capturá-los.
 
 ### LOW
 
 - Rate limits são por processo, sem coordenação distribuída.
-- LAN usa HTTP/WS e confia no limite físico da rede doméstica; TLS não foi implementado.
+- A persistência LAN é de processo único e não oferece alta disponibilidade.
 
 ## Arquitetura e dados
 
