@@ -139,4 +139,21 @@ describe('PlayerConsole', () => {
       expect.objectContaining({ name: 'Pocao', type: 'WEAPON' }),
     )
   }, 15000)
+
+  it('nao expoe mutacoes nem controles locais como realtime em modo somente leitura', () => {
+    render(
+      <MemoryRouter initialEntries={['/player/player-1']}>
+        <Routes>
+          <Route path="/player/:characterId" element={<PlayerConsole readonly />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByRole('button', { name: '+' })).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Novo item')).not.toBeInTheDocument()
+    expect(screen.queryByText('Dice Roller')).not.toBeInTheDocument()
+    expect(screen.queryByText('Table Feed')).not.toBeInTheDocument()
+    expect(screen.queryByText('Session Chat')).not.toBeInTheDocument()
+    expect(screen.getByText(/somente leitura/i)).toBeInTheDocument()
+  })
 })

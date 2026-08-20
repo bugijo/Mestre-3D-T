@@ -134,14 +134,21 @@ export function PlayerConsole({ readonly = true }: PlayerConsoleProps) {
       <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
         <div className="app-panel-strong p-6">
           <div className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <StatusCard label="PV" value={`${character.currentHp}/${maxHp}`} icon={Heart} accent="text-rose-300" onIncrease={() => adjustCharacterHpMp(character.id, 1, 0)} onDecrease={() => adjustCharacterHpMp(character.id, -1, 0)} />
+            <StatusCard
+              label="PV"
+              value={`${character.currentHp}/${maxHp}`}
+              icon={Heart}
+              accent="text-rose-300"
+              onIncrease={readonly ? undefined : () => adjustCharacterHpMp(character.id, 1, 0)}
+              onDecrease={readonly ? undefined : () => adjustCharacterHpMp(character.id, -1, 0)}
+            />
             <StatusCard
               label={character.dnd ? 'CA' : 'PM'}
               value={character.dnd ? `${character.dnd.armorClass}` : `${character.currentMp}/${maxMp}`}
               icon={Zap}
               accent="text-sky-300"
-              onIncrease={character.dnd ? undefined : () => adjustCharacterHpMp(character.id, 0, 1)}
-              onDecrease={character.dnd ? undefined : () => adjustCharacterHpMp(character.id, 0, -1)}
+              onIncrease={readonly || character.dnd ? undefined : () => adjustCharacterHpMp(character.id, 0, 1)}
+              onDecrease={readonly || character.dnd ? undefined : () => adjustCharacterHpMp(character.id, 0, -1)}
             />
             <StatusCard label="XP" value={`${character.xp ?? 0}`} icon={Sparkles} accent="text-amber-300" />
             <StatusCard label="Ouro" value={`${character.gold ?? 0}`} icon={Backpack} accent="text-emerald-300" />
@@ -226,8 +233,16 @@ export function PlayerConsole({ readonly = true }: PlayerConsoleProps) {
         </div>
 
         <div className="space-y-4">
-          <DiceRoller />
-          <TableEventFeed sessionKey={session.activeCampaignId || 'global'} defaultAuthor={character.name} role="player" />
+          {readonly ? (
+            <div className="app-panel-muted p-4 text-sm text-text-muted" role="note">
+              Este painel e somente leitura. Para rolar dados e receber eventos em tempo real, entre pelo codigo da mesa.
+            </div>
+          ) : (
+            <>
+              <DiceRoller />
+              <TableEventFeed sessionKey={session.activeCampaignId || 'global'} defaultAuthor={character.name} role="player" />
+            </>
+          )}
         </div>
       </section>
 
@@ -385,7 +400,11 @@ export function PlayerConsole({ readonly = true }: PlayerConsoleProps) {
             <MessageSquare size={16} className="text-primary" />
             <h2 className="text-sm font-bold uppercase tracking-[0.24em] text-white">Comunicacao</h2>
           </div>
-          <SessionChat sessionKey={`${session.activeCampaignId || 'global'}:players`} />
+          {readonly ? (
+            <p className="text-sm text-text-muted">Mensagens em tempo real ficam disponíveis após entrar pelo código da mesa.</p>
+          ) : (
+            <SessionChat sessionKey={`${session.activeCampaignId || 'global'}:players`} />
+          )}
         </div>
       </section>
     </div>
