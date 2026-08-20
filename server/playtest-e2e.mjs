@@ -1,7 +1,8 @@
 /**
- * Playtest E2E — Simulação de 1 Mestre + 3 jogadores
+ * Playtest E2E — simulação real de 1 Mestre + 3 jogadores.
  *
- * Cobre os 31 passos do roteiro V1 presencial.
+ * O harness só marca uma capacidade após receber e validar as mensagens dos
+ * clientes envolvidos. Persistência fica isolada por LAN_DATA_FILE temporário.
  *
  * Uso: node server/playtest-e2e.mjs
  */
@@ -18,11 +19,16 @@ const dataDirectory = await mkdtemp(join(tmpdir(), 'rpg-playtest-'))
 const dataFile = join(dataDirectory, 'sessions.json')
 let serverOutput = ''
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 class JsonClient {
   constructor(socket) {
     this.socket = socket
     this.queue = []
     this.waiters = []
+    this.closed = false
     socket.on('message', (raw) => {
       const message = JSON.parse(String(raw))
       const index = this.waiters.findIndex((waiter) => waiter.predicate(message))
@@ -34,6 +40,7 @@ class JsonClient {
         this.queue.push(message)
       }
     })
+    socket.on('close', () => { this.closed = true })
   }
 
   send(message) {
@@ -48,13 +55,26 @@ class JsonClient {
       waiter.timer = setTimeout(() => {
         const waiterIndex = this.waiters.indexOf(waiter)
         if (waiterIndex >= 0) this.waiters.splice(waiterIndex, 1)
-        reject(new Error(`Timeout esperando mensagem ${JSON.stringify(this.queue.map((e) => e.type))}`))
+        reject(new Error(`Timeout esperando mensagem; fila=${JSON.stringify(this.queue.map((entry) => `${entry.type}:${entry.code || entry.actionId || ''}`))}`))
       }, timeoutMs)
       this.waiters.push(waiter)
     })
   }
 
-  close() { this.socket.close() }
+  async waitForClose(timeoutMs = 5_000) {
+    if (this.closed) return
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timeout esperando fechamento do WebSocket.')), timeoutMs)
+      this.socket.once('close', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+  }
+
+  close() {
+    if (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING) this.socket.close()
+  }
 }
 
 async function connect() {
@@ -66,7 +86,9 @@ async function connect() {
   return new JsonClient(socket)
 }
 
+let assertionCount = 0
 function assert(condition, message) {
+  assertionCount += 1
   if (!condition) throw new Error(`❌ ${message}`)
 }
 
@@ -76,59 +98,79 @@ function step(description) {
   console.log(`  ${String(stepCount).padStart(2, '0')}. ${description}`)
 }
 
+function ok(description) {
+  console.log(`     ✅ ${description}`)
+}
+
 async function waitForServer() {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try {
       const response = await fetch(`${origin}/api/health`)
       if (response.ok) return
     } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await delay(100)
   }
   throw new Error(`Servidor LAN não iniciou.\n${serverOutput}`)
 }
 
+function messageCount(client, predicate) {
+  return client.queue.filter(predicate).length
+}
+
+function assertMapProjection(message, ownTokenId, hiddenTokenIds) {
+  const mapState = message.projection?.mapState
+  assert(mapState?.canvasSize?.width === 1_200 && mapState.canvasSize.height === 800, 'canvasSize do mapa não chegou corretamente.')
+  const tokenIds = new Set((mapState?.tokens || []).map((token) => token.id))
+  assert(tokenIds.has(ownTokenId), `Token próprio ${ownTokenId} não chegou sob fog.`)
+  assert(tokenIds.has('token-visible'), 'Token dentro da área revelada não chegou.')
+  assert(hiddenTokenIds.every((tokenId) => !tokenIds.has(tokenId)), `Token oculto vazou: ${[...tokenIds].join(', ')}.`)
+}
+
+function assertCombatProjection(message, ownCharacterId, expectedHp) {
+  const participants = message.projection?.combat?.participants
+  assert(Array.isArray(participants) && participants.length === 4, 'Projeção de combate não contém os quatro participantes.')
+  const own = participants.find((participant) => participant.characterId === ownCharacterId)
+  assert(own?.currentHp === expectedHp, `PV próprio de ${ownCharacterId} não chegou.`)
+  assert(Array.isArray(own?.activeConditions) && own.activeConditions.length === 1, `Condições próprias de ${ownCharacterId} não chegaram.`)
+  const others = participants.filter((participant) => participant.characterId !== ownCharacterId)
+  assert(others.every((participant) =>
+    !Object.hasOwn(participant, 'currentHp') &&
+    !Object.hasOwn(participant, 'maxHp') &&
+    !Object.hasOwn(participant, 'currentMp') &&
+    !Object.hasOwn(participant, 'maxMp') &&
+    !Object.hasOwn(participant, 'activeConditions')),
+  `PV/condições de outro participante vazaram para ${ownCharacterId}.`)
+}
+
 const server = spawn(process.execPath, ['./server/lan-server.mjs', '--production'], {
   cwd: new URL('..', import.meta.url),
-  env: { ...process.env, APP_MODE: 'lan', NODE_ENV: 'test', LAN_HOST: '127.0.0.1', LAN_PORT: String(port), LAN_DATA_FILE: dataFile },
+  env: {
+    ...process.env,
+    APP_MODE: 'lan',
+    NODE_ENV: 'test',
+    LAN_HOST: '127.0.0.1',
+    LAN_PORT: String(port),
+    LAN_DATA_FILE: dataFile,
+    ALLOWED_ORIGINS: '',
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 server.stdout.on('data', (chunk) => { serverOutput += String(chunk) })
 server.stderr.on('data', (chunk) => { serverOutput += String(chunk) })
 
-let passed = 0
-let failed = 0
 const clients = []
-
-function ok(description) {
-  passed += 1
-  console.log(`     ✅ ${description}`)
-}
-
-function fail(description, error) {
-  failed += 1
-  console.log(`     ❌ ${description}: ${error.message || error}`)
-}
 
 try {
   await waitForServer()
   console.log('\n🧪 PLAYTEST V1 PRESENCIAL — 1 MESTRE + 3 JOGADORES\n')
 
-  // ================================================================
-  // 1. Mestre abre a aplicação
-  // ================================================================
-  step('Mestre abre a aplicação')
+  step('Mestre conecta e verifica o servidor')
   const master = await connect(); clients.push(master)
-  ok('Mestre conectou ao WebSocket')
+  const health = await fetch(`${origin}/api/health`).then((response) => response.json())
+  assert(health.ok === true, 'Health endpoint falhou.')
+  ok('Mestre conectado e servidor saudável')
 
-  // Health check: aplicação Mestre acessível
-  const health = await fetch(`${origin}/api/health`).then((r) => r.json())
-  assert(health.ok, 'Health endpoint falhou')
-  ok('Endpoint /api/health respondeu')
-
-  // ================================================================
-  // 2. Abre/carrega uma campanha
-  // ================================================================
-  step('Mestre cria sessão com campanha')
+  step('Mestre cria a sessão da campanha')
   const projection = {
     campaign: { id: 'camp-demo', title: 'O Caso de Santa Aurora', rulesetId: 'ordem-compatible' },
     session: { isActive: true, startedAt: Date.now(), endedAt: null, activeSceneId: 'scene-investigation', activeCombatId: null },
@@ -143,354 +185,319 @@ try {
     updatedAt: Date.now(),
   }
   master.send({ type: 'host:create', campaignId: 'camp-demo', campaignTitle: 'O Caso de Santa Aurora', projection })
-  const ready = await master.next((msg) => msg.type === 'host:ready')
-  assert(/^[A-Z2-9]{8}$/.test(ready.code), `Código inválido: ${ready.code}`)
+  const ready = await master.next((message) => message.type === 'host:ready')
+  assert(/^[A-Z2-9]{8}$/.test(ready.code), `Código inválido: ${ready.code}.`)
+  assert(ready.resumed === false, 'A sessão deveria ser nova.')
+  await master.next((message) => message.type === 'session:resume' && message.code === ready.code)
   ok(`Sessão criada com código ${ready.code}`)
 
-  // ================================================================
-  // 3. Inicia uma sessão presencial
-  // ================================================================
-  step('Sessão presencial iniciada')
-  assert(ready.resumed === false, 'Deveria ser nova sessão')
-  ok('Sessão é nova (não retomada)')
+  step('URL e QR de entrada são gerados')
+  const joinUrl = `${origin}/join/${ready.code}`
+  const qrResponse = await fetch(`${origin}/api/qr?text=${encodeURIComponent(joinUrl)}`)
+  assert(qrResponse.status === 200, `QR endpoint retornou ${qrResponse.status}.`)
+  assert(qrResponse.headers.get('content-type') === 'image/png', 'QR não retornou PNG.')
+  ok('Código, URL e QR válidos')
 
-  // ================================================================
-  // 4. Sistema apresenta código/URL/QR
-  // ================================================================
-  step('Sistema exibe código e URL')
-  const joinUrl = `http://127.0.0.1:${port}/join/${ready.code}`
-  const qrResp = await fetch(`${origin}/api/qr?text=${encodeURIComponent(joinUrl)}`).then((r) => r.status)
-  assert(qrResp === 200, `QR endpoint retornou ${qrResp}`)
-  ok(`Código: ${ready.code}, URL: ${joinUrl}, QR: HTTP ${qrResp}`)
-
-  // ================================================================
-  // 5, 6, 7. Três jogadores entram
-  // ================================================================
-  step('Jogadores 1, 2 e 3 solicitam entrada')
-  const p1 = await connect(); clients.push(p1)
+  step('Três jogadores solicitam entrada')
+  let p1 = await connect(); clients.push(p1)
   p1.send({ type: 'player:join', code: ready.code, playerName: 'Jogador Lia' })
-  const s1 = await p1.next((msg) => msg.type === 'player:status')
-  assert(s1.participant.status === 'pending', 'Jogador 1 deveria estar pending')
-  ok('Jogador 1 (Lia) solicitou entrada')
-
-  const p2 = await connect(); clients.push(p2)
+  const s1 = await p1.next((message) => message.type === 'player:status')
+  let p2 = await connect(); clients.push(p2)
   p2.send({ type: 'player:join', code: ready.code, playerName: 'Jogador Caio' })
-  const s2 = await p2.next((msg) => msg.type === 'player:status')
-  assert(s2.participant.status === 'pending', 'Jogador 2 deveria estar pending')
-  ok('Jogador 2 (Caio) solicitou entrada')
-
+  const s2 = await p2.next((message) => message.type === 'player:status')
   const p3 = await connect(); clients.push(p3)
   p3.send({ type: 'player:join', code: ready.code, playerName: 'Jogadora Tainá' })
-  const s3 = await p3.next((msg) => msg.type === 'player:status')
-  assert(s3.participant.status === 'pending', 'Jogador 3 deveria estar pending')
-  ok('Jogador 3 (Tainá) solicitou entrada')
+  const s3 = await p3.next((message) => message.type === 'player:status')
+  assert([s1, s2, s3].every((status) => status.participant.status === 'pending'), 'Nem todos os jogadores ficaram pendentes.')
+  assert(new Set([s1.participant.reconnectToken, s2.participant.reconnectToken, s3.participant.reconnectToken]).size === 3, 'Reconnect tokens não são únicos.')
+  ok('Três solicitações pendentes recebidas')
 
-  // ================================================================
-  // 8. Mestre recebe solicitações
-  // ================================================================
-  step('Mestre recebe lista de pedidos')
-  const list1 = await master.next((msg) => msg.type === 'participant:list' && msg.participants.length === 3)
-  assert(list1.participants.length === 3, 'Mestre deveria ver 3 participantes')
-  const p1data = list1.participants.find((p) => p.playerName === 'Jogador Lia')
-  const p2data = list1.participants.find((p) => p.playerName === 'Jogador Caio')
-  const p3data = list1.participants.find((p) => p.playerName === 'Jogadora Tainá')
-  assert(p1data && p2data && p3data, 'Mestre não viu todos os 3')
-  ok('Mestre vê 3 pedidos de entrada')
-
-  // ================================================================
-  // 9. Mestre aprova os três com personagens
-  // ================================================================
-  step('Mestre aprova os três jogadores')
+  step('Mestre vê e aprova os três jogadores')
+  const participantList = await master.next((message) => message.type === 'participant:list' && message.participants.length === 3)
+  const p1data = participantList.participants.find((participant) => participant.playerName === 'Jogador Lia')
+  const p2data = participantList.participants.find((participant) => participant.playerName === 'Jogador Caio')
+  const p3data = participantList.participants.find((participant) => participant.playerName === 'Jogadora Tainá')
+  assert(p1data && p2data && p3data, 'Mestre não recebeu os três pedidos esperados.')
   master.send({ type: 'participant:approve', participantId: p1data.id, approved: true, characterId: 'char-lia' })
   master.send({ type: 'participant:approve', participantId: p2data.id, approved: true, characterId: 'char-caio' })
   master.send({ type: 'participant:approve', participantId: p3data.id, approved: true, characterId: 'char-taina' })
-
-  // Aguarda os três receberem aprovação + resume
-  await p1.next((msg) => msg.type === 'player:status' && msg.participant.status === 'approved')
-  await p2.next((msg) => msg.type === 'player:status' && msg.participant.status === 'approved')
-  await p3.next((msg) => msg.type === 'player:status' && msg.participant.status === 'approved')
+  await Promise.all([
+    p1.next((message) => message.type === 'player:status' && message.participant.status === 'approved'),
+    p2.next((message) => message.type === 'player:status' && message.participant.status === 'approved'),
+    p3.next((message) => message.type === 'player:status' && message.participant.status === 'approved'),
+  ])
   ok('Três jogadores aprovados')
 
-  // ================================================================
-  // 10. Cada jogador associado ao personagem correto
-  // ================================================================
-  step('Cada jogador recebe o personagem correto')
-  const r1 = await p1.next((msg) => msg.type === 'session:resume')
-  const r2 = await p2.next((msg) => msg.type === 'session:resume')
-  const r3 = await p3.next((msg) => msg.type === 'session:resume')
+  step('Cada jogador recebe somente o personagem correto')
+  const [initialResume1, initialResume2, initialResume3] = await Promise.all([
+    p1.next((message) => message.type === 'session:resume'),
+    p2.next((message) => message.type === 'session:resume'),
+    p3.next((message) => message.type === 'session:resume'),
+  ])
+  const expectedCharacters = [
+    [initialResume1, 'char-lia', 18],
+    [initialResume2, 'char-caio', 24],
+    [initialResume3, 'char-taina', 14],
+  ]
+  for (const [resume, characterId, hp] of expectedCharacters) {
+    assert(resume.projection.characters.length === 1, `${characterId} recebeu mais de um personagem.`)
+    assert(resume.projection.characters[0].id === characterId, `${characterId} recebeu personagem incorreto.`)
+    assert(resume.projection.characters[0].ordem.resources.health.current === hp, `PV inicial de ${characterId} incorreto.`)
+  }
+  ok('Personagens e recursos isolados corretamente')
 
-  assert(r1.projection.characters.length === 1, `Jogador 1 viu ${r1.projection.characters.length} personagens`)
-  assert(r1.projection.characters[0].id === 'char-lia', `Jogador 1 recebeu ${r1.projection.characters[0].id}`)
-  assert(r2.projection.characters.length === 1, `Jogador 2 viu ${r2.projection.characters.length} personagens`)
-  assert(r2.projection.characters[0].id === 'char-caio', `Jogador 2 recebeu ${r2.projection.characters[0].id}`)
-  assert(r3.projection.characters.length === 1, `Jogador 3 viu ${r3.projection.characters.length} personagens`)
-  assert(r3.projection.characters[0].id === 'char-taina', `Jogador 3 recebeu ${r3.projection.characters[0].id}`)
-  ok('Isolamento de projeção: cada jogador vê apenas seu personagem')
-
-  // ================================================================
-  // 11. Cada jogador vê seus recursos
-  // ================================================================
-  step('Recursos corretos por personagem')
-  assert(r1.projection.characters[0].ordem.resources.health.current === 18, 'Lia PV=18')
-  assert(r2.projection.characters[0].ordem.resources.health.current === 24, 'Caio PV=24')
-  assert(r3.projection.characters[0].ordem.resources.sanity.current === 22, 'Tainá SAN=22')
-  ok('PV, PE e SAN corretos por personagem')
-
-  // ================================================================
-  // 12, 13. Mestre apresenta cena → todos recebem
-  // ================================================================
-  step('Mestre apresenta cena — todos recebem')
+  step('Cena pública chega aos três jogadores')
   master.send({
     type: 'stage:present',
     stage: { id: 'stage-scene-1', kind: 'scene', title: 'Arquivo Municipal', body: 'Fotografias queimadas e relatórios de uma estação inexistente.', transition: 'fade', audience: { kind: 'all' } },
   })
-  const stage1_1 = await p1.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-scene-1')
-  const stage1_2 = await p2.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-scene-1')
-  const stage1_3 = await p3.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-scene-1')
-  assert(stage1_1 && stage1_2 && stage1_3, 'Nem todos receberam a cena')
-  ok('Cena recebida pelos 3 jogadores')
+  const publicSceneMessages = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'stage:update' && message.stage.id === 'stage-scene-1')))
+  assert(publicSceneMessages.every((message) => message.stage.kind === 'scene'), 'Cena pública chegou com payload incorreto.')
+  ok('Cena pública recebida pelos três')
 
-  // ================================================================
-  // 14, 15. Mestre revela NPC → todos recebem
-  // ================================================================
-  step('Mestre revela NPC — todos recebem')
+  step('NPC revelado chega aos três jogadores')
   master.send({
     type: 'stage:present',
     stage: { id: 'stage-npc-1', kind: 'npc_reveal', title: 'Dra. Ester Vale', body: 'Arquivista municipal — precisa, exausta e preocupada.', transition: 'reveal', audience: { kind: 'all' } },
   })
-  const npc1 = await p1.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-npc-1')
-  const npc2 = await p2.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-npc-1')
-  const npc3 = await p3.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-npc-1')
-  assert(npc1 && npc2 && npc3, 'Nem todos receberam o NPC')
-  ok('Revelação de NPC recebida pelos 3')
+  const npcMessages = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'stage:update' && message.stage.id === 'stage-npc-1')))
+  assert(npcMessages.every((message) => message.stage.title === 'Dra. Ester Vale'), 'Revelação do NPC chegou incorreta.')
+  ok('NPC revelado para os três')
 
-  // ================================================================
-  // 16. Mestre envia segredo apenas ao jogador 2
-  // ================================================================
-  step('Mestre envia informação secreta apenas ao Jogador 2 (Caio)')
+  step('Segredo chega somente ao jogador Caio')
+  const secretText = 'O rádio captou um sinal reservado no subsolo.'
   master.send({
     type: 'stage:present',
-    stage: { id: 'stage-secret-2', kind: 'message', title: 'Informação reservada', body: 'O rádio de Tainá captou um sinal que só você ouviu. Algo se move no subsolo.', transition: 'reveal', audience: { kind: 'participants', participantIds: [p2data.id] } },
+    stage: { id: 'stage-secret-caio', kind: 'message', title: 'Informação reservada', body: secretText, transition: 'reveal', audience: { kind: 'participants', participantIds: [p2data.id] } },
   })
-  const secret2 = await p2.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-secret-2')
-  assert(secret2.stage.body.includes('sinal'), 'Mensagem secreta errada')
-  ok('Jogador 2 recebeu a informação secreta')
+  const privateStage = await p2.next((message) => message.type === 'stage:update' && message.stage.id === 'stage-secret-caio')
+  assert(privateStage.stage.body === secretText, 'Caio recebeu segredo incorreto.')
+  await delay(150)
+  assert(messageCount(p1, (message) => message.type === 'stage:update' && message.stage?.id === 'stage-secret-caio') === 0, 'Segredo vazou para Lia.')
+  assert(messageCount(p3, (message) => message.type === 'stage:update' && message.stage?.id === 'stage-secret-caio') === 0, 'Segredo vazou para Tainá.')
+  ok('Segredo isolado no backend')
 
-  // ================================================================
-  // 17. Confirme que jogadores 1 e 3 NÃO recebem
-  // ================================================================
-  step('Jogadores 1 e 3 NÃO recebem o segredo')
-  // Dá um tempo para mensagens迟到
-  await new Promise((resolve) => setTimeout(resolve, 150))
-  const leak1 = p1.queue.some((msg) => msg.type === 'stage:update' && msg.stage?.id === 'stage-secret-2')
-  const leak3 = p3.queue.some((msg) => msg.type === 'stage:update' && msg.stage?.id === 'stage-secret-2')
-  assert(!leak1, 'Jogador 1 vazou!')
-  assert(!leak3, 'Jogador 3 vazou!')
-  ok('Segredo NÃO vazou para jogadores 1 e 3')
+  step('Lia desconecta enquanto o Mestre muda a cena pública')
+  p1.close()
+  await p1.waitForClose()
+  await master.next((message) => message.type === 'participant:list' &&
+    message.participants.some((participant) => participant.id === p1data.id && participant.connected === false))
+  master.send({
+    type: 'stage:present',
+    stage: { id: 'stage-during-reconnect', kind: 'scene', title: 'Entrada da Estação', body: 'A porta se abre enquanto Lia está reconectando.', transition: 'fade', audience: { kind: 'all' } },
+  })
+  await Promise.all([p2, p3].map((client) =>
+    client.next((message) => message.type === 'stage:update' && message.stage.id === 'stage-during-reconnect')))
+  ok('Cena mudou com Lia offline')
 
-  // ================================================================
-  // 18. Mestre troca para mapa
-  // ================================================================
-  step('Mestre apresenta mapa')
+  step('Lia reconecta no mesmo participante e retoma a cena correta')
+  p1 = await connect(); clients.push(p1)
+  p1.send({ type: 'player:join', code: ready.code, playerName: 'Jogador Lia', reconnectToken: s1.participant.reconnectToken })
+  const reconnectedStatus1 = await p1.next((message) => message.type === 'player:status' && message.participant.status === 'approved')
+  const reconnectResume1 = await p1.next((message) => message.type === 'session:resume')
+  assert(reconnectedStatus1.participant.id === p1data.id, 'Reconexão duplicou o participante de Lia.')
+  assert(reconnectResume1.projection.characters.length === 1 && reconnectResume1.projection.characters[0].id === 'char-lia', 'Lia retomou o personagem incorreto.')
+  assert(reconnectResume1.stage?.id === 'stage-during-reconnect', 'Lia não retomou o último palco público relevante.')
+  assert(!JSON.stringify(reconnectResume1).includes(secretText), 'Resume de Lia contém segredo destinado a Caio.')
+  ok('Reconexão recuperou personagem e palco sem segredo alheio')
+
+  step('Mapa, canvas e fog chegam corretamente aos três jogadores')
   master.send({
     type: 'stage:present',
     stage: { id: 'stage-map-1', kind: 'map', title: 'Subsolo da Estação Aurora', body: 'Um corredor circular ao redor de uma antena.', transition: 'zoom', audience: { kind: 'all' } },
   })
-  const map1 = await p1.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-map-1')
-  assert(map1.stage.kind === 'map', 'Tipo não é map')
-  ok('Mapa apresentado e recebido pelos jogadores')
-
-  // ================================================================
-  // 19. Tokens aparecem (verificamos que mapState pode incluir tokens)
-  // ================================================================
-  step('Suporte a tokens no mapa')
-  // Simula envio de projeção com mapState contendo tokens
-  master.send({
-    type: 'session:state',
-    projection: {
-      ...projection,
-      mapState: {
-        viewport: { zoom: 1, offsetX: 0, offsetY: 0 },
-        tokens: [
-          { id: 'token-lia', name: 'Lia', x: 200, y: 300 },
-          { id: 'token-caio', name: 'Caio', x: 250, y: 350 },
-          { id: 'token-taina', name: 'Tainá', x: 220, y: 280 },
-          { id: 'token-eco', name: 'Eco', x: 400, y: 150 },
-        ],
-        fogEnabled: true,
-        revealedAreas: [{ id: 'area-1', x: 200, y: 300, radius: 80 }],
-      },
-      updatedAt: Date.now(),
+  await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'stage:update' && message.stage.id === 'stage-map-1')))
+  const mapProjection = {
+    ...projection,
+    mapState: {
+      viewport: { zoom: 1, offsetX: 0, offsetY: 0 },
+      canvasSize: { width: 1_200, height: 800 },
+      tokens: [
+        { id: 'token-lia', characterId: 'char-lia', name: 'Lia', x: 900, y: 700 },
+        { id: 'token-caio', characterId: 'char-caio', name: 'Caio', x: 800, y: 700 },
+        { id: 'token-taina', characterId: 'char-taina', name: 'Tainá', x: 700, y: 700 },
+        { id: 'token-visible', characterId: 'npc-visible', name: 'Aliado revelado', x: 100, y: 100 },
+        { id: 'token-eco', characterId: 'npc-eco', name: 'Eco oculto', x: 500, y: 500 },
+      ],
+      showGrid: true,
+      fogEnabled: true,
+      revealedAreas: [{ id: 'area-visible', x: 100, y: 100, radius: 40 }],
     },
-  })
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  ok('Tokens e névoa de guerra suportados na projeção')
+    updatedAt: Date.now(),
+  }
+  master.send({ type: 'session:state', projection: mapProjection })
+  const [mapState1, mapState2, mapState3] = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'session:state' && message.projection?.mapState?.canvasSize?.width === 1_200)))
+  assertMapProjection(mapState1, 'token-lia', ['token-caio', 'token-taina', 'token-eco'])
+  assertMapProjection(mapState2, 'token-caio', ['token-lia', 'token-taina', 'token-eco'])
+  assertMapProjection(mapState3, 'token-taina', ['token-lia', 'token-caio', 'token-eco'])
+  ok('Três projeções confirmam canvasSize e filtragem de tokens sob fog')
 
-  // ================================================================
-  // 20. Mestre inicia combate
-  // ================================================================
-  step('Mestre inicia combate')
-  master.send({
-    type: 'session:state',
-    projection: {
-      ...projection,
-      session: { isActive: true, startedAt: Date.now(), endedAt: null, activeSceneId: 'scene-combat', activeCombatId: 'combat-1' },
-      combat: {
-        id: 'combat-1',
-        sceneId: 'scene-combat',
-        round: 1,
-        currentTurnIndex: 0,
-        participants: [
-          { id: 'char-lia', name: 'Lia Azevedo', initiative: 18, isDefeated: false },
-          { id: 'char-caio', name: 'Caio Rocha', initiative: 14, isDefeated: false },
-          { id: 'char-taina', name: 'Tainá Vargas', initiative: 16, isDefeated: false },
-          { id: 'eco', name: 'Eco sem Origem', initiative: 20, isDefeated: false },
-        ],
-      },
-      updatedAt: Date.now(),
+  step('Combate chega aos três sem HP ou condições de terceiros')
+  const combatProjection = {
+    ...mapProjection,
+    session: { ...mapProjection.session, activeSceneId: 'scene-combat', activeCombatId: 'combat-1' },
+    combat: {
+      id: 'combat-1',
+      sceneId: 'scene-combat',
+      round: 1,
+      currentTurnIndex: 0,
+      isActive: true,
+      participants: [
+        { id: 'combat-lia', characterId: 'char-lia', name: 'Lia Azevedo', initiative: 18, currentHp: 18, maxHp: 18, currentMp: 12, maxMp: 12, isPlayer: true, isDefeated: false, activeConditions: [{ id: 'lia-focus', name: 'Focada' }] },
+        { id: 'combat-caio', characterId: 'char-caio', name: 'Caio Rocha', initiative: 14, currentHp: 24, maxHp: 24, currentMp: 10, maxMp: 10, isPlayer: true, isDefeated: false, activeConditions: [{ id: 'caio-cover', name: 'Em cobertura' }] },
+        { id: 'combat-taina', characterId: 'char-taina', name: 'Tainá Vargas', initiative: 16, currentHp: 14, maxHp: 14, currentMp: 14, maxMp: 14, isPlayer: true, isDefeated: false, activeConditions: [{ id: 'taina-alert', name: 'Alerta' }] },
+        { id: 'combat-eco', characterId: 'npc-eco', name: 'Eco sem Origem', initiative: 20, currentHp: 99, maxHp: 99, currentMp: 30, maxMp: 30, isNPC: true, isDefeated: false, activeConditions: [{ id: 'eco-secret', name: 'Fraqueza secreta' }] },
+      ],
     },
-  })
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  ok('Combate iniciado na projeção')
+    updatedAt: Date.now(),
+  }
+  master.send({ type: 'session:state', projection: combatProjection })
+  const combatStates = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'session:state' && message.projection?.combat?.id === 'combat-1')))
+  assertCombatProjection(combatStates[0], 'char-lia', 18)
+  assertCombatProjection(combatStates[1], 'char-caio', 24)
+  assertCombatProjection(combatStates[2], 'char-taina', 14)
+  ok('Cada jogador recebeu apenas o próprio estado sensível de combate')
 
-  // ================================================================
-  // 21. Iniciativa criada
-  // ================================================================
-  step('Iniciativa com 4 participantes')
-  // O master não recebe broadcast do próprio session:state.
-  // Verificamos via jogador: a projeção chega aos clients.
-  const combatStateP1 = await p1.next((msg) => msg.type === 'session:state' && msg.projection?.combat?.id === 'combat-1')
-  assert(combatStateP1.projection.combat.participants.length === 4, 'Deveria ter 4 participantes no combate')
-  ok('Iniciativa registrada com 4 participantes (Eco, Lia, Tainá, Caio)')
-
-  // ================================================================
-  // 23. Um jogador faz rolagem
-  // ================================================================
-  step('Jogador 1 (Lia) faz rolagem de dados')
+  step('Rolagem pública chega ao Mestre e aos três jogadores')
+  const publicDiceActionId = 'dice-lia-public-1'
   p1.send({
     type: 'event:send',
-    actionId: 'dice-lia-1',
+    actionId: publicDiceActionId,
     event: {
       kind: 'dice',
       payload: { expression: '3d20kh1', rolls: [15, 8, 12], kept: [15], total: 17, outcome: 'success', attributeId: 'intellect', context: 'Investigação nos arquivos' },
       audience: { kind: 'all' },
     },
   })
-  const diceEvent = await master.next((msg) => msg.type === 'event:new' && msg.event.kind === 'dice')
-  assert(diceEvent.event.payload.total === 17, `Resultado da rolagem errado: ${diceEvent.event.payload.total}`)
-  ok('Rolagem de dados registrada (total 17)')
+  const publicDiceMessages = await Promise.all([master, p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'event:new' && message.event?.actionId === publicDiceActionId)))
+  const publicDiceAck = await p1.next((message) => message.type === 'event:ack' && message.actionId === publicDiceActionId)
+  assert(publicDiceMessages.every((message) => message.event.payload.total === 17), 'Algum destinatário recebeu resultado público incorreto.')
+  assert(publicDiceAck.duplicate === false, 'Primeira rolagem pública foi marcada como duplicada.')
+  ok('Rolagem pública confirmada nos quatro destinatários')
 
-  // ================================================================
-  // 24. Resultado chega aos destinatários permitidos
-  // ================================================================
-  step('Rolagem chega ao mestre e jogadores')
-  // Jogador 2 deve receber também (público)
-  const diceP2 = await p2.next((msg) => msg.type === 'event:new' && msg.event.kind === 'dice')
-  assert(diceP2.event.payload.total === 17, 'Jogador 2 recebeu rolagem errada')
-  ok('Rolagem pública chegou ao Mestre e Jogador 2')
-
-  // Teste rolagem privada (só mestre)
-  step('Jogador 3 envia rolagem privada (só Mestre)')
+  step('Rolagem privada chega somente ao Mestre')
+  const privateDiceActionId = 'dice-taina-master-1'
   p3.send({
     type: 'event:send',
-    actionId: 'dice-taina-private',
+    actionId: privateDiceActionId,
     event: {
       kind: 'dice',
       payload: { expression: '2d20kh1', rolls: [5, 3], kept: [5], total: 5, outcome: 'failure', attributeId: 'presence', context: 'Percepção paranormal' },
       audience: { kind: 'master' },
     },
   })
-  const privateDiceMaster = await master.next((msg) => msg.type === 'event:new' && msg.event.actionId === 'dice-taina-private')
-  assert(privateDiceMaster, 'Mestre não recebeu rolagem privada')
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  const privateLeak = p1.queue.some((msg) => msg.type === 'event:new' && msg.event?.actionId === 'dice-taina-private')
-  assert(!privateLeak, 'Rolagem privada vazou para Jogador 1!')
-  ok('Rolagem privada (só Mestre) não vazou para outros jogadores')
-
-  // ================================================================
-  // 25. Mestre encerra combate
-  // ================================================================
-  step('Mestre encerra combate')
-  master.send({
-    type: 'session:state',
-    projection: {
-      ...projection,
-      session: { isActive: true, startedAt: Date.now(), endedAt: null, activeSceneId: 'scene-combat', activeCombatId: null },
-      combat: null,
-      updatedAt: Date.now(),
-    },
-  })
-  // Verificar pelo jogador que o combate foi removido
-  const combatEnded = await p1.next((msg) => msg.type === 'session:state' && msg.projection?.combat === null)
-  assert(combatEnded, 'Jogador não recebeu fim de combate')
-  ok('Combate encerrado')
-
-  // ================================================================
-  // 26. Palco retorna ao modo narrativo
-  // ================================================================
-  step('Palco retorna ao modo narrativo')
-  master.send({
-    type: 'stage:present',
-    stage: { id: 'stage-aftermath', kind: 'scene', title: 'Após o confronto', body: 'A antena silencia. O que restou do Eco se dissipa no ar.', transition: 'fade', audience: { kind: 'all' } },
-  })
-  const aftermath = await p1.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-aftermath')
-  assert(aftermath, 'Jogador não recebeu cena pós-combate')
-  ok('Palco retornou ao modo narrativo')
-
-  // ================================================================
-  // 27, 28. Mestre concede recompensa
-  // ================================================================
-  step('Mestre concede recompensa')
-  master.send({
-    type: 'stage:present',
-    stage: { id: 'stage-reward', kind: 'reward', title: 'Recompensa recebida', body: 'Lia, Caio e Tainá recebem 20 de Exposição e um fragmento de cristal que vibra na presença de atividade paranormal.', transition: 'reward', audience: { kind: 'all' } },
-  })
-  const reward1 = await p1.next((msg) => msg.type === 'stage:update' && msg.stage.id === 'stage-reward')
-  assert(reward1.stage.body.includes('20 de Exposição'), 'Recompensa não descreve XP')
-  ok('Recompensa recebida pelos jogadores')
-
-  // ================================================================
-  // 29. Histórico registra o evento
-  // ================================================================
-  step('Evento registrado no histórico da sessão')
-  // Verificar que os eventos estão no session.resume
-  // Usando o fato de que ao reconectar, recebemos os eventos
-  master.send({ type: 'session:end' })
-  const endedP1 = await p1.next((msg) => msg.type === 'session:ended')
-  const endedP2 = await p2.next((msg) => msg.type === 'session:ended')
-  const endedP3 = await p3.next((msg) => msg.type === 'session:ended')
-  assert(endedP1 && endedP2 && endedP3, 'Nem todos receberam session:ended')
-  ok('Sessão encerrada — eventos registrados')
-
-  // ================================================================
-  // 30, 31. Sessão encerrada e estado persistido
-  // ================================================================
-  step('Estado persistido')
-  // Aguarda o debounce de persistência (150ms) mais margem
-  await new Promise((resolve) => setTimeout(resolve, 300))
-  const sessionsData = await readFile(dataFile, 'utf8').catch(() => null)
-  assert(sessionsData, 'Arquivo de sessões não foi persistido')
-  const parsed = JSON.parse(sessionsData)
-  const ourSession = parsed.find((s) => s.code === ready.code)
-  assert(ourSession, 'Nossa sessão não foi encontrada no arquivo')
-  assert(ourSession.status === 'ended', `Sessão deveria estar "ended", está "${ourSession.status}"`)
-  assert(ourSession.events.length > 0, 'Sessão deveria ter eventos registrados')
-  ok(`Sessão persistida com ${ourSession.events.length} eventos`)
-
-  // ================================================================
-  console.log(`\n📋 RESULTADO: ${stepCount} passos, ${passed} verificações passaram, ${failed} falhas`)
-  if (failed > 0) {
-    console.log(`\n⚠️  ${failed} falha(s) encontrada(s)`)
-    process.exitCode = 1
-  } else {
-    console.log('\n✅ PLAYTEST E2E: TODOS OS 31 PASSOS VERIFICADOS')
+  const privateDiceMaster = await master.next((message) => message.type === 'event:new' && message.event?.actionId === privateDiceActionId)
+  const privateDiceAck = await p3.next((message) => message.type === 'event:ack' && message.actionId === privateDiceActionId)
+  assert(privateDiceMaster.event.payload.total === 5, 'Mestre recebeu rolagem privada incorreta.')
+  assert(privateDiceAck.duplicate === false, 'Primeira rolagem privada foi marcada como duplicada.')
+  await delay(150)
+  for (const [client, playerName] of [[p1, 'Lia'], [p2, 'Caio'], [p3, 'Tainá']]) {
+    assert(messageCount(client, (message) => message.type === 'event:new' && message.event?.actionId === privateDiceActionId) === 0, `Rolagem privada vazou para ${playerName}.`)
   }
+  ok('Rolagem privada isolada e ACK entregue ao remetente')
+
+  step('Mestre encerra o combate para os três jogadores')
+  const postCombatProjection = {
+    ...mapProjection,
+    session: { ...mapProjection.session, activeSceneId: 'scene-combat', activeCombatId: null },
+    combat: null,
+    updatedAt: Date.now(),
+  }
+  master.send({ type: 'session:state', projection: postCombatProjection })
+  const endedCombatStates = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'session:state' && message.projection?.combat === null)))
+  assert(endedCombatStates.every((message) => message.projection.session.activeCombatId === null), 'Fim de combate não chegou corretamente aos três.')
+  master.send({
+    type: 'stage:present',
+    stage: { id: 'stage-aftermath', kind: 'scene', title: 'Após o confronto', body: 'A antena silencia e o Eco se dissipa.', transition: 'fade', audience: { kind: 'all' } },
+  })
+  const aftermathMessages = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'stage:update' && message.stage.id === 'stage-aftermath')))
+  assert(aftermathMessages.length === 3, 'Palco narrativo não retornou para os três.')
+  ok('Combate removido e palco narrativo restaurado')
+
+  step('Recompensa é emitida uma única vez com actionId estável')
+  const rewardActionId = 'reward-santa-aurora-final'
+  const rewardMessage = {
+    type: 'event:send',
+    actionId: rewardActionId,
+    event: {
+      kind: 'reward',
+      payload: { xp: 20, items: ['Fragmento de Cristal Ressonante'], description: 'Recompensa final da Estação Aurora' },
+      audience: { kind: 'all' },
+    },
+  }
+  master.send(rewardMessage)
+  const rewardEvents = await Promise.all([master, p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'event:new' && message.event?.actionId === rewardActionId)))
+  const rewardAck = await master.next((message) => message.type === 'event:ack' && message.actionId === rewardActionId)
+  assert(rewardEvents.every((message) => message.event.kind === 'reward' && message.event.payload.xp === 20), 'Recompensa não chegou corretamente a todos.')
+  assert(rewardAck.duplicate === false, 'Primeira recompensa foi marcada como duplicada.')
+
+  master.send(rewardMessage)
+  const duplicateRewardAck = await master.next((message) => message.type === 'event:ack' && message.actionId === rewardActionId && message.duplicate === true)
+  assert(duplicateRewardAck.duplicate === true, 'Reenvio da recompensa não retornou ACK duplicate=true.')
+  await delay(200)
+  for (const [client, recipient] of [[master, 'Mestre'], [p1, 'Lia'], [p2, 'Caio'], [p3, 'Tainá']]) {
+    assert(messageCount(client, (message) => message.type === 'event:new' && message.event?.actionId === rewardActionId) === 0, `Segundo evento de recompensa chegou a ${recipient}.`)
+  }
+  ok('Recompensa recebida por todos e reenvio deduplicado sem segundo evento')
+
+  step('Caio reconecta e recebe exatamente uma recompensa no resume')
+  p2.close()
+  await p2.waitForClose()
+  await master.next((message) => message.type === 'participant:list' &&
+    message.participants.some((participant) => participant.id === p2data.id && participant.connected === false))
+  p2 = await connect(); clients.push(p2)
+  p2.send({ type: 'player:join', code: ready.code, playerName: 'Jogador Caio', reconnectToken: s2.participant.reconnectToken })
+  const reconnectedStatus2 = await p2.next((message) => message.type === 'player:status' && message.participant.status === 'approved')
+  const reconnectResume2 = await p2.next((message) => message.type === 'session:resume')
+  const resumedRewards = reconnectResume2.events.filter((event) => event.kind === 'reward' && event.actionId === rewardActionId)
+  assert(reconnectedStatus2.participant.id === p2data.id, 'Reconexão duplicou o participante de Caio.')
+  assert(reconnectResume2.projection.characters.length === 1 && reconnectResume2.projection.characters[0].id === 'char-caio', 'Caio retomou personagem incorreto.')
+  assert(resumedRewards.length === 1 && resumedRewards[0].payload.xp === 20, `Resume contém ${resumedRewards.length} recompensas finais.`)
+  assert(!reconnectResume2.events.some((event) => event.actionId === privateDiceActionId), 'Resume de Caio vazou rolagem privada da Tainá.')
+  ok('Resume de Caio preservou personagem, audiência e recompensa exatamente uma vez')
+
+  step('Mestre encerra a sessão para os três jogadores')
+  master.send({ type: 'session:end' })
+  const endedMessages = await Promise.all([p1, p2, p3].map((client) =>
+    client.next((message) => message.type === 'session:ended' && message.code === ready.code)))
+  assert(endedMessages.length === 3, 'Nem todos receberam session:ended.')
+  ok('Sessão encerrada nos três clientes ativos')
+
+  step('Persistência contém uma única recompensa e um único actionId correspondente')
+  await delay(300)
+  const sessionsData = await readFile(dataFile, 'utf8')
+  const parsedSessions = JSON.parse(sessionsData)
+  const persistedSession = parsedSessions.find((session) => session.code === ready.code)
+  assert(persistedSession, 'Sessão não foi encontrada no arquivo isolado.')
+  assert(persistedSession.status === 'ended', `Sessão persistida com status ${persistedSession.status}.`)
+  const persistedRewards = persistedSession.events.filter((event) => event.kind === 'reward')
+  assert(persistedRewards.length === 1, `Persistência contém ${persistedRewards.length} recompensas.`)
+  assert(persistedRewards[0].actionId === rewardActionId && persistedRewards[0].payload.xp === 20, 'Recompensa persistida está incorreta.')
+  assert(persistedSession.events.filter((event) => event.actionId === rewardActionId).length === 1, 'actionId da recompensa aparece mais de uma vez nos eventos.')
+  assert(persistedSession.actionIds.filter((actionId) => actionId === rewardActionId).length === 1, 'actionId da recompensa aparece mais de uma vez no índice de deduplicação.')
+  assert(persistedSession.events.length === 3, `Histórico deveria conter duas rolagens e uma recompensa; contém ${persistedSession.events.length}.`)
+  ok('Sessão encerrada persistiu duas rolagens e exatamente uma recompensa')
+
+  console.log(`\n📋 RESULTADO: ${stepCount} etapas executadas, ${assertionCount} asserções passaram, 0 falhas`)
+  console.log('\n✅ PLAYTEST E2E CONCLUÍDO')
 } finally {
   for (const client of clients) client.close()
   server.kill('SIGTERM')
   await new Promise((resolve) => {
     const timer = setTimeout(resolve, 2_000)
-    server.once('exit', () => { clearTimeout(timer); resolve() })
+    server.once('exit', () => {
+      clearTimeout(timer)
+      resolve()
+    })
   })
   await rm(dataDirectory, { recursive: true, force: true })
 }
