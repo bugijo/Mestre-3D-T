@@ -4,7 +4,10 @@ import { chromium } from 'playwright'
 
 const host = process.env.QA_HOST || '127.0.0.1'
 const port = Number(process.env.QA_PORT || 4173)
-const basePath = (process.env.QA_BASE_PATH || '/Mestre-3D-T').replace(/\/+$/, '')
+const configuredBasePath = (process.env.QA_BASE_PATH || '').trim()
+const basePath = !configuredBasePath || configuredBasePath === '/'
+  ? ''
+  : `/${configuredBasePath.replace(/^\/+|\/+$/g, '')}`
 const baseUrl = `http://${host}:${port}${basePath}`
 const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
@@ -43,7 +46,8 @@ function startPreviewServer() {
   const child = spawn(npmCmd, ['run', 'preview', '--', '--host', host, '--port', String(port), '--strictPort'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: process.env,
-    shell: true,
+    shell: process.platform === 'win32',
+    detached: process.platform !== 'win32',
   })
   child.stdout.on('data', (data) => process.stdout.write(`[preview] ${data}`))
   child.stderr.on('data', (data) => process.stderr.write(`[preview] ${data}`))
@@ -51,7 +55,7 @@ function startPreviewServer() {
 }
 
 async function stopPreviewServer(child) {
-  if (!child || child.killed) return
+  if (!child || child.exitCode != null) return
   if (process.platform === 'win32') {
     await new Promise((resolve) => {
       const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', shell: true })
@@ -60,7 +64,15 @@ async function stopPreviewServer(child) {
     })
     return
   }
-  child.kill('SIGTERM')
+  try {
+    process.kill(-child.pid, 'SIGTERM')
+  } catch {
+    child.kill('SIGTERM')
+  }
+  await Promise.race([
+    new Promise((resolve) => child.once('exit', resolve)),
+    new Promise((resolve) => setTimeout(resolve, 5_000)),
+  ])
 }
 
 async function applyDegradation(context, page, profile) {
