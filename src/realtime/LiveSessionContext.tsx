@@ -65,6 +65,37 @@ function actionId() {
   return createId()
 }
 
+const EVENT_OUTBOX_LIMIT = 100
+const ACKNOWLEDGED_ACTION_LIMIT = 200
+
+type EventSendMessage = {
+  type: 'event:send'
+  actionId: string
+  event: {
+    kind: string
+    payload: Record<string, unknown>
+    audience: LiveAudience
+  }
+}
+
+type PendingEvent = {
+  message: EventSendMessage
+  sentGeneration: number | null
+}
+
+function isSocketRecord(value: unknown): value is Record<string, any> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function parseSocketMessage(data: unknown): Record<string, any> | null {
+  try {
+    const parsed = JSON.parse(String(data)) as unknown
+    return isSocketRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 export function LiveSessionProvider({ children }: { children: React.ReactNode }) {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('offline')
   const [joinStatus, setJoinStatus] = useState<JoinStatus>('idle')
@@ -84,24 +115,99 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
   const reconnectTimerRef = useRef<number | null>(null)
   const reconnectAttemptsRef = useRef(0)
   const intentionalCloseRef = useRef(false)
+  const socketGenerationRef = useRef(0)
+  const bindingConfirmedRef = useRef(false)
+  const eventOutboxRef = useRef(new Map<string, PendingEvent>())
+  const acknowledgedActionIdsRef = useRef(new Set<string>())
 
   const send = useCallback((message: unknown) => {
     const socket = socketRef.current
     if (socket?.readyState !== WebSocket.OPEN) return false
-    socket.send(JSON.stringify(message))
-    return true
+    try {
+      socket.send(JSON.stringify(message))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
+
+  const rememberAcknowledgedAction = useCallback((id: string) => {
+    const acknowledged = acknowledgedActionIdsRef.current
+    acknowledged.delete(id)
+    acknowledged.add(id)
+    while (acknowledged.size > ACKNOWLEDGED_ACTION_LIMIT) {
+      const oldest = acknowledged.values().next().value as string | undefined
+      if (!oldest) break
+      acknowledged.delete(oldest)
+    }
+  }, [])
+
+  const flushEventOutbox = useCallback((socket: WebSocket, generation: number) => {
+    if (
+      socketRef.current !== socket ||
+      socketGenerationRef.current !== generation ||
+      !bindingConfirmedRef.current ||
+      socket.readyState !== WebSocket.OPEN
+    ) return
+
+    for (const pending of eventOutboxRef.current.values()) {
+      if (pending.sentGeneration === generation) continue
+      try {
+        socket.send(JSON.stringify(pending.message))
+        pending.sentGeneration = generation
+      } catch {
+        return
+      }
+    }
+  }, [])
+
+  const confirmSocketBinding = useCallback((socket: WebSocket, generation: number) => {
+    if (socketRef.current !== socket || socketGenerationRef.current !== generation) return
+    bindingConfirmedRef.current = true
+    flushEventOutbox(socket, generation)
+  }, [flushEventOutbox])
+
+  const enqueueEvent = useCallback((message: EventSendMessage) => {
+    if (acknowledgedActionIdsRef.current.has(message.actionId)) return
+
+    const outbox = eventOutboxRef.current
+    if (!outbox.has(message.actionId)) {
+      while (outbox.size >= EVENT_OUTBOX_LIMIT) {
+        const oldest = outbox.keys().next().value as string | undefined
+        if (!oldest) break
+        outbox.delete(oldest)
+      }
+      outbox.set(message.actionId, { message, sentGeneration: null })
+    }
+
+    const socket = socketRef.current
+    if (socket) flushEventOutbox(socket, socketGenerationRef.current)
+  }, [flushEventOutbox])
+
+  const resetEventDelivery = useCallback(() => {
+    bindingConfirmedRef.current = false
+    eventOutboxRef.current.clear()
+    acknowledgedActionIdsRef.current.clear()
   }, [])
 
   const connect = useCallback((auth: NonNullable<typeof authRef.current>, reconnecting = false) => {
     if (socketRef.current?.readyState === WebSocket.OPEN || socketRef.current?.readyState === WebSocket.CONNECTING) return
+    if (!reconnecting) resetEventDelivery()
+    if (reconnectTimerRef.current != null) {
+      window.clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
+    }
     authRef.current = auth
     intentionalCloseRef.current = false
+    bindingConfirmedRef.current = false
     setConnectionStatus(reconnecting ? 'reconnecting' : 'connecting')
     setError(null)
     const socket = new WebSocket(wsUrl())
+    const generation = ++socketGenerationRef.current
     socketRef.current = socket
 
     socket.addEventListener('open', () => {
+      if (socketRef.current !== socket || socketGenerationRef.current !== generation) return
       reconnectAttemptsRef.current = 0
       setConnectionStatus('connected')
       if (auth.role === 'master') {
@@ -119,7 +225,9 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
     })
 
     socket.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as Record<string, any>
+      if (socketRef.current !== socket || socketGenerationRef.current !== generation) return
+      const message = parseSocketMessage(event.data)
+      if (!message) return
       if (message.type === 'auth:ready') {
         setIsAuthenticated(true)
         setAuthUser({ id: String(message.userId), email: 'Mestre' })
@@ -136,22 +244,26 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
         localStorage.setItem(MASTER_TOKEN_KEY, String(message.masterToken))
         localStorage.setItem(MASTER_CODE_KEY, nextCode)
         authRef.current = { ...authRef.current!, token: String(message.masterToken) } as typeof authRef.current
+        confirmSocketBinding(socket, generation)
       } else if (message.type === 'player:status') {
+        if (!isSocketRecord(message.participant)) return
         const next = message.participant as LiveParticipant
+        if (!['pending', 'approved', 'declined'].includes(next.status)) return
         setParticipant(next)
-        setCode(auth.role === 'player' ? auth.input.code.toUpperCase() : code)
+        setCode((currentCode) => auth.role === 'player' ? auth.input.code.toUpperCase() : currentCode)
         setCampaignTitle(String(message.campaignTitle || 'Sessão presencial'))
         setJoinStatus(next.status)
         if (next.reconnectToken && auth.role === 'player') {
           localStorage.setItem(`${PLAYER_TOKEN_PREFIX}${auth.input.code.toUpperCase()}`, next.reconnectToken)
           authRef.current = { ...authRef.current!, token: next.reconnectToken } as typeof authRef.current
         }
+        if (next.status === 'approved') confirmSocketBinding(socket, generation)
       } else if (message.type === 'participant:list') {
-        setParticipants(message.participants as LiveParticipant[])
+        if (Array.isArray(message.participants)) setParticipants(message.participants as LiveParticipant[])
       } else if (message.type === 'session:resume') {
         setCode(String(message.code))
         setCampaignTitle(String(message.campaignTitle || 'Sessão presencial'))
-        if (message.participant) {
+        if (isSocketRecord(message.participant)) {
           setParticipant(message.participant as LiveParticipant)
           setJoinStatus((message.participant as LiveParticipant).status)
         }
@@ -159,14 +271,24 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
         setProjection((message.projection as SessionProjection | null) ?? null)
         setStage((message.stage as StagePresentation | null) ?? null)
         setEvents(Array.isArray(message.events) ? (message.events as LiveEvent[]) : [])
+        confirmSocketBinding(socket, generation)
       } else if (message.type === 'session:state') {
         setProjection((message.projection as SessionProjection | null) ?? null)
       } else if (message.type === 'stage:update') {
         setStage((message.stage as StagePresentation | null) ?? null)
       } else if (message.type === 'event:new') {
+        if (!isSocketRecord(message.event) || typeof message.event.id !== 'string') return
         const next = message.event as LiveEvent
         setEvents((current) => current.some((entry) => entry.id === next.id) ? current : [...current, next].slice(-200))
+      } else if (message.type === 'event:ack') {
+        const acknowledgedId = typeof message.actionId === 'string' ? message.actionId : ''
+        if (acknowledgedId) {
+          eventOutboxRef.current.delete(acknowledgedId)
+          rememberAcknowledgedAction(acknowledgedId)
+        }
       } else if (message.type === 'session:ended') {
+        bindingConfirmedRef.current = false
+        eventOutboxRef.current.clear()
         setJoinStatus('idle')
         setStage(null)
         setError('A sessão foi encerrada pelo Mestre.')
@@ -177,7 +299,9 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
     })
 
     socket.addEventListener('close', () => {
+      if (socketRef.current !== socket || socketGenerationRef.current !== generation) return
       socketRef.current = null
+      bindingConfirmedRef.current = false
       if (intentionalCloseRef.current || !authRef.current) {
         setConnectionStatus('offline')
         return
@@ -186,23 +310,30 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
       const delay = Math.min(10_000, 500 * 2 ** reconnectAttemptsRef.current) * (0.5 + Math.random() * 0.5)
       reconnectAttemptsRef.current += 1
       reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null
+        if (socketGenerationRef.current !== generation) return
         if (authRef.current) connect(authRef.current, true)
       }, delay)
     })
 
     socket.addEventListener('error', () => {
+      if (socketRef.current !== socket || socketGenerationRef.current !== generation) return
       const auth = authRef.current
       const isOnline = auth?.role === 'master' && getAuthToken()
       setError(isOnline
         ? 'Não foi possível conectar ao servidor online.'
         : 'Servidor LAN indisponível. Inicie com npm run dev:lan.')
     })
-  }, [code])
+  }, [confirmSocketBinding, rememberAcknowledgedAction, resetEventDelivery])
 
   useEffect(() => () => {
     intentionalCloseRef.current = true
+    bindingConfirmedRef.current = false
+    socketGenerationRef.current += 1
     if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current)
-    socketRef.current?.close()
+    const socket = socketRef.current
+    socketRef.current = null
+    socket?.close()
   }, [])
 
   const api = useMemo<LiveSessionApi>(() => ({
@@ -245,7 +376,7 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
     },
     sendEvent(kind, payload, audience = { kind: 'all' }, explicitActionId) {
       const id = explicitActionId || actionId()
-      send({ type: 'event:send', actionId: id, event: { kind, payload, audience } })
+      enqueueEvent({ type: 'event:send', actionId: id, event: { kind, payload, audience } })
       return id
     },
     endSession() {
@@ -254,9 +385,12 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
     disconnect() {
       intentionalCloseRef.current = true
       authRef.current = null
+      resetEventDelivery()
+      socketGenerationRef.current += 1
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current)
-      socketRef.current?.close()
+      const socket = socketRef.current
       socketRef.current = null
+      socket?.close()
       setConnectionStatus('offline')
       setJoinStatus('idle')
     },
@@ -297,13 +431,16 @@ export function LiveSessionProvider({ children }: { children: React.ReactNode })
       setAuthUser(null)
       intentionalCloseRef.current = true
       authRef.current = null
+      resetEventDelivery()
+      socketGenerationRef.current += 1
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current)
-      socketRef.current?.close()
+      const socket = socketRef.current
       socketRef.current = null
+      socket?.close()
       setConnectionStatus('offline')
       setJoinStatus('idle')
     },
-  }), [campaignTitle, code, connect, connectionStatus, error, events, isAuthenticated, authUser, isMaster, joinStatus, participant, participants, projection, send, stage])
+  }), [campaignTitle, code, connect, connectionStatus, enqueueEvent, error, events, isAuthenticated, authUser, isMaster, joinStatus, participant, participants, projection, resetEventDelivery, send, stage])
 
   return <LiveSessionContext.Provider value={api}>{children}</LiveSessionContext.Provider>
 }
