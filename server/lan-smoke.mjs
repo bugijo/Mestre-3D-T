@@ -167,9 +167,12 @@ try {
   const ackB = await playerA.next((msg) => msg.type === 'event:ack' && msg.actionId === actionB && msg.duplicate === false, 2000)
   assert(ackA && ackB, 'Eventos concorrentes deveriam ser aceitos.')
   // Master should receive both
-  const eventA = await master.next((msg) => msg.type === 'event:new' && msg.event.actionId === actionA, 2000)
-  const eventB = await master.next((msg) => msg.type === 'event:new' && msg.event.actionId === actionB, 2000)
+  const concurrentIds = new Set([actionA, actionB])
+  const eventA = await master.next((msg) => msg.type === 'event:new' && concurrentIds.has(msg.event.actionId), 2000)
+  concurrentIds.delete(eventA.event.actionId)
+  const eventB = await master.next((msg) => msg.type === 'event:new' && concurrentIds.has(msg.event.actionId), 2000)
   assert(eventA && eventB, 'Mestre deveria receber ambos eventos concorrentes.')
+  assert(eventB.event.seq === eventA.event.seq + 1, 'Eventos concorrentes devem chegar em ordem com seq estritamente crescente.')
   console.log('  Concorrência: 2 jogadores agindo simultaneamente funcionou.')
 
   playerA.close()

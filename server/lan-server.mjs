@@ -18,10 +18,11 @@ import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer, WebSocket } from 'ws'
 import QRCode from 'qrcode'
-import { flushPersistence, saveSession, loadSessions, verifyToken, signUpUser, signInUser } from './persistence.mjs'
+import { claimOnlineSessionEvent, flushPersistence, saveSession, loadSessions, verifyToken, signUpUser, signInUser } from './persistence.mjs'
 import { parseHost, validateOrigin } from './origin-validator.mjs'
 import { getConfig } from './app-config.mjs'
 import { HttpError, respondToHttpFailure } from './http-boundary.mjs'
+import { SessionMessageQueue } from './session-message-queue.mjs'
 import {
   MAX_WS_PAYLOAD_BYTES,
   ProtocolValidationError,
@@ -51,6 +52,7 @@ let persistIntervalTimer = null
 let persistenceTail = Promise.resolve()
 let shuttingDown = false
 const requestRateLimits = new Map()
+const sessionMessageQueue = new SessionMessageQueue()
 
 function token(size = 24) {
   return randomBytes(size).toString('base64url')
@@ -208,6 +210,7 @@ function hydrateSession(raw) {
     events: Array.isArray(raw?.events) ? trimHistory(raw.events.slice(-200).map(hydrateEvent).filter(Boolean), 200, MAX_EVENT_HISTORY_BYTES) : [],
     participants: new Map(participants.map((participant) => [participant.id, participant])),
     clients: new Set(),
+    ending: false,
     actionIds: new Set(Array.isArray(raw?.actionIds)
       ? raw.actionIds.filter((entry) => typeof entry === 'string' && entry.length <= 100 && /^[A-Za-z0-9._:-]+$/.test(entry)).slice(-MAX_ACTION_IDS)
       : []),
@@ -505,7 +508,7 @@ async function handleMessage(ws, message) {
       ? Array.from(sessions.values()).find((session) => session.masterToken === resumeToken)
       : null
     if (resumed) {
-      if (resumed.status === 'ended') {
+      if (resumed.status === 'ended' || resumed.ending) {
         send(ws, { type: 'error', code: 'SESSION_ENDED', message: 'Esta sessão já foi encerrada.' })
         return
       }
@@ -564,7 +567,7 @@ async function handleMessage(ws, message) {
       return
     }
     const session = sessions.get(message.code)
-    if (!session || session.status !== 'active') {
+    if (!session || session.status !== 'active' || session.ending) {
       send(ws, { type: 'error', code: 'SESSION_NOT_FOUND', message: 'Sessão não encontrada ou encerrada.' })
       return
     }
@@ -611,7 +614,7 @@ async function handleMessage(ws, message) {
     send(ws, { type: 'error', code: 'NOT_ATTACHED', message: 'Entre ou crie uma sessão antes desta ação.' })
     return
   }
-  if (session.status !== 'active') {
+  if (session.status !== 'active' || session.ending) {
     send(ws, { type: 'error', code: 'SESSION_ENDED', message: 'A sessão já foi encerrada.' })
     return
   }
@@ -704,13 +707,13 @@ async function handleMessage(ws, message) {
       return
     }
     const actionId = message.actionId
-    if (session.actionIds.has(actionId)) {
+    // LAN remains in-process and can use the fast memory boundary. ONLINE must
+    // always ask the database, including after local history/actionId eviction.
+    if (!config.isOnline && session.actionIds.has(actionId)) {
       send(ws, { type: 'event:ack', actionId, duplicate: true })
       return
     }
-    recordActionId(session, actionId)
-    session.seq += 1
-    const event = {
+    const candidate = {
       id: token(10),
       actionId,
       kind: message.event.kind,
@@ -720,8 +723,52 @@ async function handleMessage(ws, message) {
         ? { role: 'master', id: ws.meta.userId || 'master', name: 'Mestre' }
         : { role: 'player', id: participant.id, name: participant.playerName, characterId: participant.characterId },
       createdAt: Date.now(),
-      seq: session.seq,
+      seq: session.seq + 1,
     }
+
+    let event = candidate
+    if (config.isOnline) {
+      let claim
+      try {
+        claim = await claimOnlineSessionEvent(session.code, candidate)
+      } catch (error) {
+        console.warn('[ONLINE] Evento nao foi confirmado pela persistencia:', error.message)
+        send(ws, { type: 'error', code: 'PERSISTENCE_UNAVAILABLE', message: 'Evento não confirmado. Tente novamente.' })
+        return
+      }
+
+      if (claim.status === 'conflict') {
+        send(ws, { type: 'error', code: 'ACTION_ID_CONFLICT', message: 'Este actionId já pertence a outro evento.' })
+        return
+      }
+
+      const canonical = claim.event
+      event = {
+        ...candidate,
+        id: typeof canonical?.id === 'string' && canonical.id.length > 0 ? canonical.id : candidate.id,
+        createdAt: Number.isFinite(canonical?.createdAt) ? canonical.createdAt : candidate.createdAt,
+        seq: Number.isSafeInteger(canonical?.seq) && canonical.seq >= 0 ? canonical.seq : candidate.seq,
+      }
+
+      if (claim.status === 'duplicate') {
+        recordActionId(session, actionId)
+        if (!session.events.some((entry) => entry.actionId === actionId)) {
+          session.events.push(event)
+          session.events = trimHistory(session.events, 200, MAX_EVENT_HISTORY_BYTES)
+        }
+        session.seq = Math.max(session.seq, event.seq)
+        send(ws, { type: 'event:ack', actionId, duplicate: true })
+        return
+      }
+
+      if (claim.status !== 'inserted') {
+        send(ws, { type: 'error', code: 'PERSISTENCE_UNAVAILABLE', message: 'Resultado inválido ao confirmar evento.' })
+        return
+      }
+    }
+
+    recordActionId(session, actionId)
+    session.seq = Math.max(session.seq, event.seq)
     session.events.push(event)
     session.events = trimHistory(session.events, 200, MAX_EVENT_HISTORY_BYTES)
     session.updatedAt = Date.now()
@@ -736,6 +783,9 @@ async function handleMessage(ws, message) {
       send(ws, { type: 'error', code: 'FORBIDDEN', message: 'Apenas o Mestre pode encerrar a sessão.' })
       return
     }
+    // This handler owns the per-session queue: prior claims are complete and
+    // later mutations will recheck ending/status only after acquiring it.
+    session.ending = true
     session.status = 'ended'
     session.seq += 1
     session.updatedAt = Date.now()
@@ -744,6 +794,17 @@ async function handleMessage(ws, message) {
     await queuePersist().catch(() => {})
     return
   }
+}
+
+async function handleMessageInSessionOrder(ws, message) {
+  const sessionCode = message.type === 'player:join'
+    ? message.code
+    : ws.meta?.sessionCode
+  if (!sessionCode || message.type === 'auth:login' || message.type === 'host:create') {
+    return handleMessage(ws, message)
+  }
+
+  return sessionMessageQueue.run(sessionCode, () => handleMessage(ws, message))
 }
 
 await loadExistingSessions()
@@ -1067,7 +1128,7 @@ webSocketServer.on('connection', (ws, req) => {
         if (isBinary || raw.length > MAX_WS_PAYLOAD_BYTES) throw new ProtocolValidationError('Somente mensagens JSON dentro do limite são aceitas.')
         const parsed = JSON.parse(String(raw))
         const message = validateClientMessage(parsed)
-        await handleMessage(ws, message)
+        await handleMessageInSessionOrder(ws, message)
       } catch (error) {
         const code = error instanceof ProtocolValidationError ? error.code : 'INVALID_MESSAGE'
         const message = error instanceof ProtocolValidationError ? error.message : 'Mensagem inválida.'
@@ -1120,6 +1181,7 @@ async function shutdown() {
   stopPersistInterval()
   clearInterval(heartbeatTimer)
   try {
+    await sessionMessageQueue.drain()
     await queuePersist()
     await persistenceTail
     await flushPersistence()

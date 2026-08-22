@@ -12,6 +12,7 @@ import { chmod, copyFile, mkdir, open, readFile, rename, stat, unlink } from 'no
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { createClient } from '@supabase/supabase-js'
 import { getConfig } from './app-config.mjs'
 
@@ -24,6 +25,9 @@ const SESSIONS_FILE = join(DATA_DIR, 'lan-sessions.json')
 let _supabase = null
 let lanWriteTail = Promise.resolve()
 const MAX_LAN_FILE_BYTES = 64 * 1024 * 1024
+const ONLINE_EVENT_CHUNK_SIZE = 50
+const ONLINE_EVENT_CONFLICT_TARGET = 'session_code,action_id'
+const ACTION_ID_PATTERN = /^[A-Za-z0-9._:-]+$/
 
 function lanSessionsFile() {
   const configured = getConfig().lanDataFile
@@ -205,6 +209,134 @@ function eventFromDb(row) {
   }
 }
 
+function assertOnlineEventBoundary(supabase, sessionCode, event) {
+  if (!supabase || typeof supabase.from !== 'function') {
+    throw new TypeError('Cliente Supabase invalido para persistir eventos')
+  }
+  if (typeof sessionCode !== 'string' || sessionCode.length === 0) {
+    throw new TypeError('Sessao online sem codigo valido')
+  }
+  const actionId = event?.actionId
+  if (typeof actionId !== 'string' || actionId.length === 0 || actionId.length > 100 || !ACTION_ID_PATTERN.test(actionId)) {
+    throw new TypeError('Evento online sem actionId valido para deduplicacao atomica')
+  }
+}
+
+function onlineEventError(prefix, error) {
+  const schemaHint = error?.code === '42P10'
+    ? `; schema requer UNIQUE(${ONLINE_EVENT_CONFLICT_TARGET})`
+    : ''
+  const wrapped = new Error(`${prefix}: ${error?.message || 'erro desconhecido'}${schemaHint}`)
+  if (typeof error?.code === 'string') wrapped.code = error.code
+  return wrapped
+}
+
+function sameEventIntent(candidate, canonical) {
+  return candidate.actionId === canonical.actionId
+    && candidate.kind === canonical.kind
+    && isDeepStrictEqual(candidate.payload, canonical.payload)
+    && isDeepStrictEqual(candidate.audience, canonical.audience)
+    && isDeepStrictEqual(candidate.actor, canonical.actor)
+}
+
+/**
+ * Ask the database to arbitrate one realtime action and return the canonical
+ * outcome. The inserted row is returned only to the UNIQUE winner. A loser
+ * reads the committed winner and distinguishes an idempotent retry from reuse
+ * of the same actionId with different content.
+ */
+export async function claimOnlineSessionEventWithClient(supabase, sessionCode, event) {
+  assertOnlineEventBoundary(supabase, sessionCode, event)
+  const dbEvent = eventToDb(sessionCode, event, event.seq)
+  const { data: insertedData, error: insertError } = await supabase
+    .from('session_events')
+    .upsert([dbEvent], {
+      onConflict: ONLINE_EVENT_CONFLICT_TARGET,
+      ignoreDuplicates: true,
+    })
+    .select('*')
+
+  if (insertError) throw onlineEventError('Erro ao arbitrar evento', insertError)
+
+  const insertedRows = Array.isArray(insertedData)
+    ? insertedData
+    : (insertedData ? [insertedData] : [])
+  if (insertedRows.length > 1) throw new Error('Persistencia retornou mais de um evento para um unico actionId')
+  if (insertedRows.length === 1) {
+    return { status: 'inserted', event: eventFromDb(insertedRows[0]) }
+  }
+
+  const { data: existing, error: existingError } = await supabase
+    .from('session_events')
+    .select('*')
+    .eq('session_code', sessionCode)
+    .eq('action_id', event.actionId)
+    .maybeSingle()
+
+  if (existingError) throw onlineEventError('Erro ao consultar evento vencedor', existingError)
+  if (!existing) throw new Error('Persistencia nao retornou o evento vencedor do conflito')
+
+  const canonical = eventFromDb(existing)
+  return {
+    status: sameEventIntent(event, canonical) ? 'duplicate' : 'conflict',
+    event: canonical,
+  }
+}
+
+/**
+ * Production entry point used by the ONLINE WebSocket path.
+ */
+export async function claimOnlineSessionEvent(sessionCode, event) {
+  const config = getConfig()
+  const supabase = getSupabaseClient(config)
+  if (!supabase) throw new Error('Supabase nao configurado para persistencia online')
+  return claimOnlineSessionEventWithClient(supabase, sessionCode, event)
+}
+
+/**
+ * Persist the current in-memory event window without a read-before-write race.
+ *
+ * ONLINE deployments must enforce UNIQUE(session_code, action_id). PostgREST
+ * then translates this upsert into INSERT ... ON CONFLICT DO NOTHING, so two
+ * server processes can submit the same action concurrently without creating a
+ * second row. A missing constraint is treated as an incompatible schema rather
+ * than falling back to a non-atomic SELECT followed by INSERT.
+ *
+ * Exported separately so the database contract can be tested without creating
+ * a real Supabase client or mutating an external project.
+ */
+export async function persistOnlineSessionEvents(supabase, sessionData) {
+  if (!sessionData || typeof sessionData.code !== 'string' || sessionData.code.length === 0) {
+    throw new TypeError('Sessao online sem codigo valido')
+  }
+  if (!Array.isArray(sessionData.events) || sessionData.events.length === 0) return
+
+  const seenActionIds = new Set()
+  const totalEvents = sessionData.events.length
+  const dbEvents = sessionData.events.map((event, index) => {
+    assertOnlineEventBoundary(supabase, sessionData.code, event)
+    const actionId = event.actionId
+    if (seenActionIds.has(actionId)) {
+      throw new Error(`Sessao ${sessionData.code} contem actionId duplicado no snapshot`)
+    }
+    seenActionIds.add(actionId)
+    const fallbackSeq = (sessionData.seq || 0) - totalEvents + index + 1
+    return eventToDb(sessionData.code, event, fallbackSeq)
+  })
+
+  for (let i = 0; i < dbEvents.length; i += ONLINE_EVENT_CHUNK_SIZE) {
+    const chunk = dbEvents.slice(i, i + ONLINE_EVENT_CHUNK_SIZE)
+    const { error } = await supabase
+      .from('session_events')
+      .upsert(chunk, {
+        onConflict: ONLINE_EVENT_CONFLICT_TARGET,
+        ignoreDuplicates: true,
+      })
+
+    if (error) throw onlineEventError('Erro ao inserir eventos', error)
+  }
+}
+
 /**
  * Map serialized session to DB live_sessions row.
  */
@@ -308,37 +440,9 @@ async function saveOnlineSession(sessionData) {
     }
   }
 
-  // --- Batch insert events (dedup by action_id) ---
-  if (Array.isArray(sessionData.events) && sessionData.events.length > 0) {
-    // Fetch existing action_ids for this session to avoid duplicates
-    const { data: existingEvents, error: existingEventsError } = await supabase
-      .from('session_events')
-      .select('action_id')
-      .eq('session_code', sessionData.code)
-
-    if (existingEventsError) throw new Error(`Erro ao consultar eventos: ${existingEventsError.message}`)
-
-    const existingActionIds = new Set((existingEvents || []).map((e) => e.action_id).filter(Boolean))
-
-    const newEvents = sessionData.events.filter((ev) => !ev.actionId || !existingActionIds.has(ev.actionId))
-
-    if (newEvents.length > 0) {
-      // Batch in chunks of 50 to avoid payload limits
-      const chunkSize = 50
-      for (let i = 0; i < newEvents.length; i += chunkSize) {
-        const chunk = newEvents.slice(i, i + chunkSize)
-        const seqOffset = i
-        const dbEvents = chunk.map((ev, index) => eventToDb(sessionData.code, ev, (sessionData.seq || 0) - newEvents.length + seqOffset + index + 1))
-        const { error: evError } = await supabase
-          .from('session_events')
-          .insert(dbEvents)
-
-        if (evError) {
-          throw new Error(`Erro ao inserir eventos: ${evError.message}`)
-        }
-      }
-    }
-  }
+  // The UNIQUE(session_code, action_id) constraint is the concurrency boundary;
+  // do not reintroduce a SELECT-before-INSERT deduplication check here.
+  await persistOnlineSessionEvents(supabase, sessionData)
 }
 
 /**
@@ -380,11 +484,15 @@ async function loadOnlineSessions() {
       .from('session_events')
       .select('*')
       .eq('session_code', session.code)
+      .order('seq', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
       .limit(200)
 
     const hydratedEvents = (events || []).reverse().map(eventFromDb)
     session.events = hydratedEvents
+    const maxEventSeq = hydratedEvents.reduce((maximum, event) =>
+      Number.isSafeInteger(event.seq) && event.seq >= 0 ? Math.max(maximum, event.seq) : maximum, 0)
+    session.seq = Math.max(Number.isSafeInteger(session.seq) ? session.seq : 0, maxEventSeq)
 
     // Reconstruct actionIds from events
     const actionIds = new Set(session.actionIds || [])
