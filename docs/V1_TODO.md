@@ -10,7 +10,7 @@ Atualizado para a branch local `sol/final-technical-audit`, base `origin/mobile-
 - [x] Contrato explícito de `Ruleset` e implementação `ordem-compatible`.
 - [x] Tema paranormal/dossiê original e responsivo.
 - [x] Rotas lazy para dashboard, campanhas, personagens, estúdio, sessão e jogador live.
-- [x] Demo original “O Caso de Santa Aurora”.
+- [x] Demo original "O Caso de Santa Aurora".
 
 ### Personagem e regras V1
 
@@ -39,6 +39,11 @@ Atualizado para a branch local `sol/final-technical-audit`, base `origin/mobile-
 - [x] Persistência LAN serializada, atômica, com backup/recuperação e arquivo isolado nos testes.
 - [x] Sync remoto anônimo de snapshot/cofre desativado no frontend.
 - [x] SQL de referência alterado para ownership/RLS, sem aplicar em serviço externo.
+- [x] **Supabase baseline (00001–00008) auditado, hashes conferidos, sem secrets.**
+- [x] **Migration 00009: hardening de privilégios/RLS (REVOKE TRUNCATE/REFERENCES/TRIGGER, MAINTAIN PG17, default privileges, TO PUBLIC removido, handle_new_user/rls_auto_enable search_path pinned, event trigger ensure_rls). Rollback correspondente.**
+- [x] **Migration 00010: UNIQUE(session_code, action_id) com preflight read-only validando zero duplicatas. Testes de concorrência atômica com upsert ignoreDuplicates=true. Rollback correspondente.**
+- [x] **Contratos RLS catalog-only em supabase/tests/ (00009_security, 00009_rls_event_trigger, 00009_handle_new_user, 00010_action_id, 00010_preflight).**
+- [x] **Persistência ONLINE server-only via service_role em server/persistence.mjs (claimOnlineSessionEvent, persistOnlineSessionEvents, SessionMessageQueue).**
 
 ### Mapa, PWA e mobile
 
@@ -59,6 +64,8 @@ Atualizado para a branch local `sol/final-technical-audit`, base `origin/mobile-
 - [x] Carga local de 10 mesas/50 jogadores, performance e rede degradada.
 - [x] Builds web/mobile, Capacitor sync, Gradle assemble/unit/lint.
 - [x] Testes legados inseguros removidos; nenhum token é impresso pelos harnesses mantidos.
+- [x] **9 testes Node.js de persistência (concorrência, conflito, idempotência, fila por sessão, falha fechada, seq gap-free).**
+- [x] **npm audit --omit=dev: 2 moderate (react-router CVE-2025-68470, CVE-2025-???) — major upgrade breaking, sem fix automático.**
 
 ## Obrigatório antes de declarar playtest físico aprovado
 
@@ -108,8 +115,11 @@ Atualizado para a branch local `sol/final-technical-audit`, base `origin/mobile-
 | Alvo | Estado |
 |---|---|
 | Automação local LAN | PASS |
+| **Automação Supabase ONLINE (mock/local)** | **PASS (9 testes node + 5 contratos catalog)** |
 | Pronto para começar playtest físico controlado | SIM |
 | Playtest físico aprovado | NÃO — pendente |
 | Release Android aprovado | NÃO — pendente dispositivo |
 | iOS aprovado | NÃO — não executado |
-| ONLINE aprovado | NÃO — não executado e com dívidas de persistência/auth |
+| ONLINE aprovado | NÃO — não executado e com dívidas de persistência/auth (migrations 00009/00010 candidatas, session_legacy sem master_user_id, Auth refresh pendente) |
+| QUICK_SETUP.sql | LEGACY/DEPRECATED — aponta para supabase/migrations/ |
+| dist/ | Build reproduzível; 61 entries, 713 KiB precache; arquivos tracked antigos ≠ build atual |

@@ -5,8 +5,10 @@
 - Base auditada: `origin/mobile-alpha`
 - Base SHA: `ee1c69cff9d97c7e80570659876cd53cfee5da9a`
 - Branch local: `sol/final-technical-audit`
+- HEAD atual: `6dd7632bc6358fad461f2c017186ff560cc33f89` (chore(wip): preserve interrupted Sol online-alpha work)
 - Escopo: arquitetura, ruleset, realtime, segurança, privacidade, persistência, frontend, performance, Android, iOS compartilhado, PWA, testes e documentação
 - Custo: R$0; nenhum Firebase, serviço pago, billing ou deploy foi acionado
+- Stashes: `stash@{0}` (v1-presencial), `stash@{1}` (mobile-alpha) — **inalteradas**
 
 Esta auditoria comparou documentação e código. Resultados históricos sem reprodução foram removidos ou marcados como não executados.
 
@@ -15,6 +17,8 @@ Esta auditoria comparou documentação e código. Resultados históricos sem rep
 Os bloqueadores locais encontrados foram corrigidos e ganharam testes adversariais. O projeto pode avançar para um playtest físico controlado em LAN, mas ainda não deve ser chamado de release mobile/online aprovado.
 
 O maior ganho foi transformar o servidor LAN em uma fronteira autoritativa: origem e host são validados, sockets possuem binding único, mensagens têm schema runtime, projeções são filtradas por participante e a persistência não sobrescreve silenciosamente o estado em caso de corrida/crash comum.
+
+**Novo:** O trabalho interrompido do Sol (Supabase ONLINE baseline + migrations 00009/00010 + persistência realtime + testes) foi preservado no commit WIP `6dd7632b`, validado localmente com mocks e testes de concorrência, e documentado. As migrations 00009/00010 ainda são candidatas — NÃO foram aplicadas remotamente.
 
 ## Priorização encontrada
 
@@ -43,6 +47,11 @@ O maior ganho foi transformar o servidor LAN em uma fronteira autoritativa: orig
 | Recompensa | Deduplicação por ID estável e fim de combate idempotente |
 | Cliente realtime | Parsing seguro, geração de socket e outbox FIFO em memória com ACK/actionId |
 | Mapa | Estado explícito, debounce, canvas lógico/DPR, `canvasSize` e projeção responsiva |
+| **Supabase ONLINE baseline** | **8 migrations auditadas (00001–00008), hashes SHA256 conferidos, sem secrets** |
+| **Migration 00009** | **Hardening: REVOKE TRUNCATE/REFERENCES/TRIGGER + MAINTAIN PG17, default privileges postgres/supabase_admin revoked, TO PUBLIC policies removidas, handle_new_user/rls_auto_enable search_path pinned, event trigger ensure_rls fail-closed. Rollback break-glass.** |
+| **Migration 00010** | **UNIQUE(session_code, action_id) com preflight zero duplicatas. Upsert ignoreDuplicates=true. Concorrência atômica testada. Rollback break-glass.** |
+| **RLS contracts** | **5 testes catalog-only (security, rls_event_trigger, handle_new_user, action_id, preflight)** |
+| **Persistence realtime** | **server/persistence.mjs (claimOnlineSessionEvent, persistOnlineSessionEvents, SessionMessageQueue) + 9 testes Node.js (concorrência, conflito, idempotência, fila, falha fechada, seq gap-free)** |
 
 ### P2 / MEDIUM
 
@@ -56,6 +65,7 @@ O maior ganho foi transformar o servidor LAN em uma fronteira autoritativa: orig
 - O simulador degradado agora usa a base correta e encerra seu grupo de processos.
 - A cobertura deixou de medir seis arquivos selecionados e passou a medir todo `src/` elegível.
 - Toolchain foi atualizado sem major, removendo todos os advisories critical e reduzindo o audit completo de 24 para 7 achados.
+- `npm audit --omit=dev`: 2 moderate (React Router CVE-2025-68470, SSR hydration) — major upgrade breaking, sem fix automático.
 
 ### P3 / LOW-DÍVIDA
 
@@ -81,6 +91,7 @@ Nenhum critical permanece no código executado por padrão. Se um Supabase já t
 - Access token, token de Mestre e tokens de retomada são bearer tokens persistidos em `localStorage`; uma execução de script no mesmo origin pode capturá-los.
 - Vite 5 permanece em advisory HIGH do servidor de desenvolvimento; a correção indicada pelo audit é major. O playtest usa `npm run playtest:lan`/servidor de produção. Não exponha `dev`, `dev:public` ou `dev:lan` em rede não confiável.
 - A persistência ONLINE ainda faz replace de participantes sem transação e dedup de evento sem constraint/RPC atômica. É risco de integridade para uso público, não para LAN.
+- **Sessões legadas (17 total, 15 ativas) sem `master_user_id` — policies de Mestre baseadas em `master_user_id = auth.uid()` não reconhecem essas sessões. NÃO inferir owner automaticamente. Qualquer backfill exige mapeamento aprovado e preflight separado (documentado em PREFLIGHT_20260821.md).**
 
 ### MEDIUM
 
@@ -102,6 +113,8 @@ Nenhum critical permanece no código executado por padrão. Se um Supabase já t
 - Eventos de jogador possuem actionId/outbox/ACK; `session:state`, palco e encerramento ainda são fire-and-forget.
 - O mapa possui canal explícito de atualização, mas o restante da integração AppStore↔LiveSession continua parcial.
 - O sync remoto legado de snapshots/cofre fica bloqueado até autenticação e ownership reais.
+- **QUICK_SETUP.sql marcado como DEPRECATED/LEGACY — aponta para supabase/migrations/; não contém DDL executável.**
+- **dist/ build reproduzível (61 entries, 713 KiB precache); 67 tracked files ≠ 12 current files — rebuild gere novos hashes.**
 
 ## Performance
 
@@ -129,6 +142,8 @@ Nenhum critical permanece no código executado por padrão. Se um Supabase já t
 | Build mobile | PASS |
 | Capacitor sync Android | PASS |
 | Gradle assemble/unit/lint | PASS |
+| **Persistência ONLINE (mock)** | **PASS — 9 testes Node.js** |
+| **RLS contracts (catalog)** | **PASS — 5 testes** |
 
 `npm test` e `npm run test:regression` são aliases idênticos; a suíte completa foi executada uma vez por gate, além da rodada instrumentada de cobertura.
 
@@ -137,13 +152,15 @@ Nenhum critical permanece no código executado por padrão. Se um Supabase já t
 - Firebase App Testing Agent/Test Lab;
 - Android instrumentado em emulador/aparelho e instalação física do APK;
 - iOS Simulator, TestFlight ou aparelho físico;
-- mesa real com roteador, QR e três celulares;
-- backend online/Supabase real e harness 1 Mestre + 4 jogadores;
+- Mesa real com roteador, QR e três celulares;
+- Backend online/Supabase real e harness 1 Mestre + 4 jogadores;
 - Firefox/WebKit;
-- migrações em serviços externos.
+- Migrations em serviços externos.
 
 ## Decisão
 
 **GO condicionado para iniciar o playtest físico LAN.**
 
 O primeiro playtest deve usar build/servidor de produção, rede controlada e checklist de `docs/PLAYTEST_GUIDE.md`. Qualquer uso ONLINE ou release mobile continua **NO-GO** até as pendências específicas serem validadas.
+
+**Migrações Supabase 00009/00010:** Candidatas, testadas localmente com mocks, rollback documentado. NÃO aplicar em produção sem: (1) preflight read-only imediato, (2) dry-run/revisão do plano, (3) backup e janela de rollback aprovados.
