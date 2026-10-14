@@ -39,7 +39,8 @@ The CLI was invoked with `codex exec --ephemeral -s read-only`. The binary start
 - `node server/playtest-e2e.mjs`: PASS, 28 checks across health, session creation, three players, private secret delivery, map/tokens, combat, rewards, and persistence.
 - `codex login status`: Logged in using ChatGPT. A bounded `codex exec --ephemeral -s read-only` returned `CODEX_RUNNER_READY`; MCP OAuth warnings remain non-fatal for this worker smoke test.
 - Autonomous proof: the service selected `baseline-tests`, persisted `passed`, then selected `security-audit` without user input; both passed and `codex-smoke` also passed.
-- `virtual-table-local` is currently running through the managed local-server wrapper. The legacy four-player script has known assertion/time-out behavior and is not yet marked passed.
+- `virtual-table-local` ran through the managed local-server wrapper on `127.0.0.1:4173`; the server started and all four clients connected, but the legacy master simulator ended with 12 assertion/time-out failures and player 4 hit a null-participant error. It remains blocked, not passed.
+- Ruleset inspection found campaign labels and character validation for D&D 5e, 3DeT Victory, and Ordem-compatible, but the runtime registry still exposes only `ordem-compatible`; the three full campaigns therefore remain unvalidated.
 
 ## Honest status
 
