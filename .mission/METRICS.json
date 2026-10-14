@@ -1,0 +1,1 @@
+{"cycles": 7, "tasks_passed": 3, "tasks_failed": 0, "tasks_blocked": 3, "tests_passed": 8, "tests_failed": 2, "note": "Counts cover supervisor tests and baseline audit attempts; application failures remain open/blocking."}

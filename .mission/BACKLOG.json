@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "attempts": 1,
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "orchestration.test_supervisor",
+        "orchestration.test_recovery"
+      ],
+      "id": "supervisor-tests",
+      "max_attempts": 2,
+      "status": "passed",
+      "title": "Validate supervisor recovery and watchdog"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "depends_on": [
+        "supervisor-tests"
+      ],
+      "id": "baseline-typecheck",
+      "max_attempts": 1,
+      "status": "passed",
+      "title": "Run TypeScript typecheck"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "npm",
+        "test",
+        "--",
+        "--run"
+      ],
+      "depends_on": [
+        "supervisor-tests"
+      ],
+      "id": "baseline-tests",
+      "max_attempts": 1,
+      "status": "blocked",
+      "title": "Run existing application tests"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "depends_on": [
+        "baseline-typecheck"
+      ],
+      "id": "baseline-build",
+      "max_attempts": 1,
+      "status": "passed",
+      "title": "Run production build"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "npm",
+        "run",
+        "test:security"
+      ],
+      "depends_on": [
+        "supervisor-tests"
+      ],
+      "id": "security-audit",
+      "max_attempts": 1,
+      "status": "blocked",
+      "title": "Run security suite"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "node",
+        "server/run-full-simulation.mjs"
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "virtual-table-audit",
+      "max_attempts": 1,
+      "status": "blocked",
+      "title": "Run existing virtual-table simulation"
+    },
+    {
+      "id": "dnd-playtest",
+      "reason": "Requires validated rule-system support and isolated browser accounts",
+      "status": "blocked",
+      "title": "D&D 5e six-agent browser campaign"
+    },
+    {
+      "id": "3det-playtest",
+      "reason": "Requires validated rule-system support and isolated browser accounts",
+      "status": "blocked",
+      "title": "3DeT Victory six-agent browser campaign"
+    },
+    {
+      "id": "ordem-playtest",
+      "reason": "Requires validated rule-system support and isolated browser accounts",
+      "status": "blocked",
+      "title": "Ordem Paranormal six-agent browser campaign"
+    }
+  ]
+}

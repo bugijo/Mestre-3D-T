@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "required": [
+    "supervisor_tests_pass",
+    "baseline_audit_recorded",
+    "build_passes",
+    "no_critical_or_high_open",
+    "three_systems_playtested",
+    "two_consecutive_rounds_per_system"
+  ],
+  "minimum_player_score": 9
+}

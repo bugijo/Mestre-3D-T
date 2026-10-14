@@ -29,3 +29,7 @@ coverage
 *.njsproj
 *.sln
 *.sw?
+.mission/logs/
+.mission/checkpoints/
+__pycache__/
+*.pyc
