@@ -11,8 +11,11 @@ async function runSimulation() {
 
   // 1. Start master and capture session code
   console.log('🚀 Iniciando MASTER-SIM...')
+  const root = process.cwd()
+  const serverUrl = process.env.SERVER_URL || 'ws://127.0.0.1:4173/ws'
   const master = spawn('node', ['server/virtual-table-master-sim.mjs'], {
-    cwd: '/media/giovanni/HD/Projetos/RPG/app',
+    cwd: root,
+    env: { ...process.env, SERVER_URL: serverUrl, HTTP_BASE: process.env.HTTP_BASE || 'http://127.0.0.1:4173' },
     stdio: ['ignore', 'pipe', 'pipe']
   })
 
@@ -61,7 +64,7 @@ async function runSimulation() {
   const playerProcs = []
   for (const script of playerScripts) {
     const proc = spawn('node', [script], {
-      cwd: '/media/giovanni/HD/Projetos/RPG/app',
+      cwd: root,
       env: { ...process.env, SESSION_CODE: sessionCode },
       stdio: ['ignore', 'pipe', 'pipe']
     })

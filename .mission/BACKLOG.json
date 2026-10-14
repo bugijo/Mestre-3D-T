@@ -32,7 +32,8 @@
       "title": "Run TypeScript typecheck"
     },
     {
-      "attempts": 1,
+      "attempts": 2,
+      "auto_recover": true,
       "command": [
         "npm",
         "test",
@@ -43,8 +44,9 @@
         "supervisor-tests"
       ],
       "id": "baseline-tests",
-      "max_attempts": 1,
-      "status": "blocked",
+      "last_recovery": 1791943079.6667283,
+      "max_attempts": 3,
+      "status": "passed",
       "title": "Run existing application tests"
     },
     {
@@ -63,7 +65,8 @@
       "title": "Run production build"
     },
     {
-      "attempts": 1,
+      "attempts": 2,
+      "auto_recover": true,
       "command": [
         "npm",
         "run",
@@ -73,23 +76,45 @@
         "supervisor-tests"
       ],
       "id": "security-audit",
-      "max_attempts": 1,
-      "status": "blocked",
+      "last_recovery": 1791943079.6667318,
+      "max_attempts": 3,
+      "status": "passed",
       "title": "Run security suite"
     },
     {
       "attempts": 1,
+      "auto_recover": true,
       "command": [
-        "node",
-        "server/run-full-simulation.mjs"
+        "scripts/run-virtual-table-local.sh"
       ],
       "depends_on": [
         "baseline-build"
       ],
       "id": "virtual-table-audit",
-      "max_attempts": 1,
-      "status": "blocked",
+      "last_recovery": 1791943079.6667333,
+      "max_attempts": 3,
+      "status": "ready",
       "title": "Run existing virtual-table simulation"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "/usr/local/bin/codex",
+        "exec",
+        "--ephemeral",
+        "-C",
+        ".",
+        "-s",
+        "read-only",
+        "Respond exactly CODEX_RUNNER_READY. Do not modify files."
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "codex-smoke",
+      "max_attempts": 1,
+      "status": "passed",
+      "title": "Run bounded Codex worker smoke test"
     },
     {
       "id": "dnd-playtest",

@@ -5,7 +5,7 @@
 
 import { WebSocket } from 'ws'
 
-const SERVER_URL = 'ws://192.168.3.113:4173/ws'
+const SERVER_URL = process.env.SERVER_URL || 'ws://127.0.0.1:4173/ws'
 const MAX_CONNECT_ATTEMPTS = 5
 const CONNECT_RETRY_DELAY = 2000
 

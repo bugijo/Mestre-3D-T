@@ -24,6 +24,7 @@ class Supervisor:
             state = recover_state(self.store)
             if state.get("status") == "paused":
                 return {"approved": False, "reason": "paused"}
+            self._refresh_recoverable_tasks()
             task = self.store.select_task()
             if task is None:
                 backlog = self.store._backlog().get("tasks", [])
@@ -51,6 +52,19 @@ class Supervisor:
             state["last_event"] = verdict["reason"]
             self.store.save_state(state)
             return {**result, **verdict, "task_id": task["id"]}
+
+    def _refresh_recoverable_tasks(self) -> None:
+        backlog = self.store._backlog()
+        changed = False
+        for task in backlog.get("tasks", []):
+            if task.get("status") != "blocked" or not task.get("auto_recover"):
+                continue
+            if task.get("attempts", 0) < task.get("max_attempts", 3):
+                task["status"] = "ready"
+                task["last_recovery"] = time.time()
+                changed = True
+        if changed:
+            self.store._atomic_write(self.store.root / "BACKLOG.json", backlog)
 
     def _run_task(self, task: dict[str, Any]) -> dict[str, Any]:
         started = time.time()

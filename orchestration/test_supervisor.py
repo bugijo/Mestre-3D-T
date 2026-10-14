@@ -67,6 +67,14 @@ class SupervisorCoreTests(unittest.TestCase):
         self.assertFalse(result["approved"])
         self.assertEqual(self.store.load_state()["status"], "blocked")
 
+    def test_recoverable_block_is_requeued_within_attempt_budget(self):
+        task = self.store.load_task("ready")
+        task.update({"status": "blocked", "auto_recover": True, "attempts": 1, "max_attempts": 2})
+        self.store.update_task(task)
+        result = Supervisor(self.store).run_once()
+        self.assertTrue(result["approved"])
+        self.assertEqual(self.store.load_task("ready")["status"], "passed")
+
 
 if __name__ == "__main__":
     unittest.main()

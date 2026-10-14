@@ -31,5 +31,6 @@ coverage
 *.sw?
 .mission/logs/
 .mission/checkpoints/
+.mission/supervisor.lock
 __pycache__/
 *.pyc

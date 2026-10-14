@@ -12,6 +12,7 @@ After=default.target
 [Service]
 Type=simple
 WorkingDirectory=$ROOT
+Environment=PATH=/home/giovanni/.nvm/versions/node/v22.23.1/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/env python3 -m orchestration.supervisor run --mission-dir $ROOT/.mission --interval 30
 Restart=on-failure
 RestartSec=10
