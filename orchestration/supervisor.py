@@ -33,18 +33,19 @@ class Supervisor:
                                      capture_output=True, text=True, timeout=3).stdout.splitlines()
         except (OSError, subprocess.TimeoutExpired):
             service, commits = 'unavailable', []
-        completed = [t for t in tasks if t['status'] == 'completed']
+        mission_tasks = [t for t in tasks if t.get('required_for_mission', True)]
+        completed = [t for t in mission_tasks if t['status'] == 'completed']
         return {**state, 'service': service or 'unavailable', 'execution_active': alive(worker),
                 'worker_elapsed_seconds': time.time() - worker['started_at'] if worker and worker.get('started_at') else None,
                 'seconds_since_activity': time.time() - worker['last_activity_at'] if worker and worker.get('last_activity_at') else None,
                 'seconds_since_useful': time.time() - state['last_useful_at'] if state.get('last_useful_at') else None,
-                'next_task': next((t['id'] for t in tasks if t['status'] == 'ready'), None),
-                'failures': sum(t.get('attempts', 0) for t in tasks if t['status'] == 'failed_terminal'),
-                'technical_blocks': [t['id'] for t in tasks if t['status'] == 'failed_terminal'],
-                'waiting_on_dependencies': [t['id'] for t in tasks if t['status'] == 'waiting_dependency'],
-                'external_blocks': [t['id'] for t in tasks if t['status'] == 'awaiting_human'],
+                'next_task': (select(mission_tasks) or {}).get('id'),
+                'failures': sum(t['status'] == 'failed_terminal' for t in mission_tasks),
+                'technical_blocks': [t['id'] for t in mission_tasks if t['status'] == 'failed_terminal'],
+                'waiting_on_dependencies': [t['id'] for t in mission_tasks if t['status'] == 'waiting_dependency'],
+                'external_blocks': [t['id'] for t in mission_tasks if t['status'] == 'awaiting_human'],
                 'tests_passed': sum(t.get('result', {}).get('tests_passed', 0) for t in completed),
-                'systems': {s: [{'id': t['id'], 'status': t['status']} for t in tasks if t.get('system') == s]
+                'systems': {s: [{'id': t['id'], 'status': t['status']} for t in mission_tasks if t.get('system') == s]
                             for s in ('dnd5e', '3det-victory', 'ordem-compatible')},
                 'commits': commits, 'models': self.config.get('models', {})}
 
