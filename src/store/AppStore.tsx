@@ -15,6 +15,8 @@ import {
   normalizeCampaignSystem,
 } from '@/lib/campaignSystems'
 import { createDefaultSnapshot } from '@/store/defaultData'
+import { getRuleset } from '@/rulesets/registry'
+import { getInitiativeValue } from '@/rulesets/initiative'
 
 type AppState = AppSnapshot
 
@@ -1072,6 +1074,8 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
         const scene = state.scenes.find((s) => s.id === sceneId)
         if (!scene) return
         const characterById = new Map(state.characters.map((c) => [c.id, c]))
+        const campaign = state.campaigns.find((entry) => entry.id === scene.campaignId)
+        const ruleset = getRuleset(campaign?.rulesetId ?? getRulesetIdForCampaign(campaign?.system))
         const playerIds = state.characters
           .filter(
             (character) =>
@@ -1090,7 +1094,7 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
               id: createId(),
               characterId: c!.id,
               name: c!.name,
-              initiative: c!.skill,
+              initiative: getInitiativeValue(c!, ruleset.combat.initiativeAttributeId),
               currentHp: clamp(c!.currentHp, 0, maxHp),
               maxHp,
               currentMp: clamp(c!.currentMp, 0, maxMp),

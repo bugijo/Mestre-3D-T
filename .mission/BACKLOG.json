@@ -2,6 +2,28 @@
   "schema_version": 1,
   "tasks": [
     {
+      "id": "verify-current-baseline",
+      "title": "Re-verify current supervisor, application tests, security, typecheck and build",
+      "status": "ready",
+      "kind": "qa",
+      "owner": "qa",
+      "attempts": 0,
+      "max_attempts": 1,
+      "retry_safe": false,
+      "priority": 0,
+      "command": ["python3", "-c", "print('BASELINE_VALIDATORS_SCHEDULED')"],
+      "acceptance": {"exit_code": 0, "log_contains": ["BASELINE_VALIDATORS_SCHEDULED"]},
+      "validation_commands": [
+        {"kind":"qa", "command":["python3", "-m", "unittest", "discover", "-s", "orchestration", "-p", "test_*.py"], "acceptance":{"exit_code":0,"log_regex":["Ran\\s+\\d+ tests\\s+in"]}},
+        {"kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "node_modules/typescript/bin/tsc", "--noEmit"], "acceptance":{"exit_code":0}},
+        {"kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "node_modules/vitest/vitest.mjs", "run"], "acceptance":{"exit_code":0,"log_regex":["Test Files\\s+\\d+ passed"]}},
+        {"kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "node_modules/vitest/vitest.mjs", "run", "src/admin/AdminAccessContext.test.tsx", "src/lib/adminSecurity.test.ts", "src/security/integrity.test.ts"], "acceptance":{"exit_code":0,"log_regex":["Tests\\s+\\d+ passed"]}},
+        {"kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "./.tools/vite-build.mjs"], "acceptance":{"exit_code":0,"log_regex":["built in"]}}
+      ],
+      "required_for_mission": true,
+      "required_evidence": []
+    },
+    {
       "attempts": 1,
       "command": [
         "python3",
@@ -13,7 +35,9 @@
       ],
       "id": "supervisor-tests",
       "max_attempts": 2,
-      "status": "passed",
+      "status": "failed_terminal",
+      "required_for_mission": false,
+      "reason": "Legacy pass had no independent validator receipt; retained only as historical data.",
       "title": "Validate supervisor recovery and watchdog"
     },
     {
@@ -24,11 +48,13 @@
         "typecheck"
       ],
       "depends_on": [
-        "supervisor-tests"
+        "verify-current-baseline"
       ],
       "id": "baseline-typecheck",
       "max_attempts": 1,
-      "status": "passed",
+      "status": "failed_terminal",
+      "required_for_mission": false,
+      "reason": "Legacy pass had no independent validator receipt; retained only as historical data.",
       "title": "Run TypeScript typecheck"
     },
     {
@@ -41,12 +67,14 @@
         "--run"
       ],
       "depends_on": [
-        "supervisor-tests"
+        "verify-current-baseline"
       ],
       "id": "baseline-tests",
       "last_recovery": 1791943079.6667283,
       "max_attempts": 3,
       "status": "passed",
+      "required_for_mission": false,
+      "reason": "Legacy pass had no independent validator receipt; retained only as historical data.",
       "title": "Run existing application tests"
     },
     {
@@ -57,11 +85,13 @@
         "build"
       ],
       "depends_on": [
-        "baseline-typecheck"
+        "verify-current-baseline"
       ],
       "id": "baseline-build",
       "max_attempts": 1,
-      "status": "passed",
+      "status": "failed_terminal",
+      "required_for_mission": false,
+      "reason": "Legacy pass had no independent validator receipt; retained only as historical data.",
       "title": "Run production build"
     },
     {
@@ -73,12 +103,14 @@
         "test:security"
       ],
       "depends_on": [
-        "supervisor-tests"
+        "verify-current-baseline"
       ],
       "id": "security-audit",
       "last_recovery": 1791943079.6667318,
       "max_attempts": 3,
       "status": "passed",
+      "required_for_mission": false,
+      "reason": "Legacy pass had no independent validator receipt; retained only as historical data.",
       "title": "Run security suite"
     },
     {
@@ -88,11 +120,28 @@
         "scripts/run-virtual-table-local.sh"
       ],
       "depends_on": [
-        "baseline-build"
+        "verify-current-baseline"
       ],
       "id": "virtual-table-audit",
+      "required_for_mission": false,
       "last_recovery": 1791943079.6667333,
       "max_attempts": 3,
+      "on_failure": {
+        "command": [
+          "/usr/local/bin/codex",
+          "exec",
+          "--ephemeral",
+          "-C",
+          ".",
+          "-s",
+          "workspace-write",
+          "Inspect the latest .mission/logs/virtual-table-local-*.log and the virtual-table simulation code. Treat every observed timeout, connection, and client-state failure as an engineering task: reproduce with scripts/run-virtual-table-local.sh, identify the root cause, implement the smallest robust fix, add or update regression coverage, and run focused verification. Do not modify the original branch, do not deploy, do not use paid services, and do not claim success without command evidence. Summarize files changed, tests run, and any remaining blocker."
+        ],
+        "id": "fix-virtual-table-simulator",
+        "max_attempts": 2,
+        "priority": "high",
+        "title": "Fix virtual-table simulation failures"
+      },
       "status": "blocked",
       "title": "Run existing virtual-table simulation"
     },
@@ -113,7 +162,9 @@
       ],
       "id": "codex-smoke",
       "max_attempts": 1,
-      "status": "passed",
+      "status": "failed_terminal",
+      "required_for_mission": false,
+      "reason": "Legacy pass had no independent validator receipt; retained only as historical data.",
       "title": "Run bounded Codex worker smoke test"
     },
     {
@@ -125,24 +176,249 @@
         "baseline-build"
       ],
       "id": "virtual-table-local",
+      "required_for_mission": false,
       "max_attempts": 1,
-      "status": "passed",
+      "on_failure": {
+        "command": [
+          "/usr/local/bin/codex",
+          "exec",
+          "--ephemeral",
+          "-C",
+          ".",
+          "-s",
+          "workspace-write",
+          "Inspect the latest .mission/logs/virtual-table-local-*.log and the virtual-table simulation code. Treat every observed timeout, connection, and client-state failure as an engineering task: reproduce with scripts/run-virtual-table-local.sh, identify the root cause, implement the smallest robust fix, add or update regression coverage, and run focused verification. Do not modify the original branch, do not deploy, do not use paid services, and do not claim success without command evidence. Summarize files changed, tests run, and any remaining blocker."
+        ],
+        "id": "fix-virtual-table-simulator",
+        "max_attempts": 2,
+        "priority": "high",
+        "title": "Fix virtual-table simulation failures"
+      },
+      "status": "blocked",
       "title": "Run virtual-table simulation with managed local server"
     },
     {
+      "attempts": 2,
+      "command": [
+        "/usr/local/bin/codex",
+        "exec",
+        "--ephemeral",
+        "-C",
+        ".",
+        "-s",
+        "workspace-write",
+        "Inspect the latest .mission/logs/virtual-table-local-*.log and the virtual-table simulation code. Treat every observed timeout, connection, and client-state failure as an engineering task: reproduce with scripts/run-virtual-table-local.sh, identify the root cause, implement the smallest robust fix, add or update regression coverage, and run focused verification. Do not modify the original branch, do not deploy, do not use paid services, and do not claim success without command evidence. Summarize files changed, tests run, and any remaining blocker."
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "fix-virtual-table-simulator",
+      "required_for_mission": false,
+      "max_attempts": 2,
+      "parent_task": "virtual-table-local",
+      "priority": "high",
+      "status": "blocked",
+      "title": "Fix virtual-table simulation failures"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "/usr/local/bin/codex",
+        "exec",
+        "--ephemeral",
+        "-C",
+        ".",
+        "-s",
+        "workspace-write",
+        "Audit src/rulesets and the campaign/runtime integration for D&D 5e, 3DeT Victory, and Ordem Paranormal compatibility. Treat missing runtime coverage as an engineering task: inspect existing schemas and tests, implement only evidence-backed support needed to execute independent local simulations, add regression tests, and run focused typecheck/tests. Do not invent rules, do not use real user data, do not deploy, and do not claim a ruleset validated until tests demonstrate it. Summarize files changed, commands and evidence, and remaining blockers."
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "ruleset-registry-audit",
+      "required_for_mission": false,
+      "max_attempts": 2,
+      "priority": "high",
+      "reason": "Worker produced an audit and requested approval; no implementation or final validation evidence was produced",
+      "status": "blocked",
+      "title": "Audit and complete ruleset runtime coverage"
+    },
+    {
+      "attempts": 2,
+      "command": [
+        "/usr/local/bin/codex",
+        "exec",
+        "--ephemeral",
+        "-C",
+        ".",
+        "-s",
+        "workspace-write",
+        "Continue the virtual-table blocker as an engineering task without asking for approval. Inspect the latest non-empty virtual-table logs and the master/player simulator source, reproduce the failure with scripts/run-virtual-table-local.sh or a smaller focused harness, then implement a minimal fix and add regression coverage. A task is not complete unless the command output contains concrete test evidence and the repository has a verified change. Do not deploy, use paid services, or claim the full simulation passes unless every client exits successfully."
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "virtual-table-alternative-diagnosis",
+      "required_for_mission": false,
+      "max_attempts": 2,
+      "parent_task": "fix-virtual-table-simulator",
+      "priority": "high",
+      "status": "blocked",
+      "title": "Diagnose virtual-table client failure with focused evidence"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "/usr/local/bin/codex",
+        "exec",
+        "--ephemeral",
+        "-C",
+        ".",
+        "-s",
+        "workspace-write",
+        "Implement the bounded ruleset design identified in the previous audit, without asking for approval: add evidence-backed D&D 5e and 3DeT Victory adapters, register all three systems, route runtime combat through each ruleset's declared initiative attribute, and add deterministic local regression coverage for campaign-to-combat flow. Use existing fields only; do not invent mechanics, use real data, deploy, or claim validation without passing typecheck and focused tests. Summarize changed files and exact evidence."
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "implement-ruleset-runtime-coverage",
+      "required_for_mission": false,
+      "max_attempts": 2,
+      "parent_task": "ruleset-registry-audit",
+      "priority": "high",
+      "reason": "Legacy supervisor accepted worker text; source diff exists but requires independent automated verification",
+      "status": "failed_terminal",
+      "title": "Implement and validate runtime coverage for all three rulesets"
+    },
+    {
+      "id": "verify-ruleset-changes",
+      "title": "Independently test current ruleset adapters and combat routing",
+      "status": "ready",
+      "kind": "qa",
+      "owner": "qa",
+      "system": "all",
+      "attempts": 0,
+      "max_attempts": 2,
+      "retry_safe": true,
+      "priority": 5,
+      "depends_on": ["verify-current-baseline"],
+      "command": ["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "./.tools/vitest-run.mjs", "--run", "src/rulesets/adapters.test.ts", "src/store/rulesetCombatFlow.test.tsx"],
+      "acceptance": {"exit_code": 0, "log_regex": ["Tests\\s+\\d+ passed"]},
+      "validation_commands": [{"kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "node_modules/typescript/bin/tsc", "--noEmit"], "acceptance":{"exit_code":0}}],
+      "change_paths": ["src/rulesets/*.ts", "src/store/AppStore.tsx"],
+      "required_evidence": [],
+      "recovery_steps": [{"id":"fix-ruleset-test-failures", "kind":"codex", "role":"development", "retry_safe":false, "acceptance":{}, "required_evidence":[], "resources":["src/rulesets", "src/store/AppStore.tsx"], "change_paths":["src/rulesets/*.ts", "src/store/AppStore.tsx"], "prompt":"Inspect the failed ruleset validation log and the concrete runtime adapter changes. Fix the verified defect and add a deterministic regression test. Do not invent rules; use existing schemas. No deploy, paid API, JEV, or real-user data. Summarize exact files and checks."}],
+      "revalidation": {"id":"retest-ruleset-changes", "kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "./.tools/vitest-run.mjs", "--run", "src/rulesets/adapters.test.ts", "src/store/rulesetCombatFlow.test.tsx"], "acceptance":{"exit_code":0,"log_regex":["Tests\\s+\\d+ passed"]}, "validation_commands":[{"kind":"qa","command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","node_modules/typescript/bin/tsc","--noEmit"],"acceptance":{"exit_code":0}}]}
+    },
+    {
+      "id": "verify-virtual-table-regressions",
+      "title": "Run regressions for the repaired master and four simulated players",
+      "status": "ready",
+      "kind": "qa",
+      "owner": "qa",
+      "attempts": 0,
+      "max_attempts": 2,
+      "retry_safe": true,
+      "priority": 1,
+      "depends_on": ["verify-current-baseline"],
+      "command": ["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "./.tools/vitest-run.mjs", "--run", "server/virtual-table-sim-regression.test.mjs"],
+      "acceptance": {"exit_code": 0, "log_regex": ["Tests\\s+\\d+ passed"]},
+      "validation_commands": [{"kind":"qa", "command":["/usr/bin/python3", "-m", "unittest", "orchestration.test_simulation_runner"], "acceptance":{"exit_code":0,"log_regex":["Ran\\s+\\d+ tests\\s+in"]}}],
+      "required_evidence": [],
+      "recovery_steps": [{"id":"fix-virtual-table-regression", "kind":"codex", "role":"development", "retry_safe":false, "acceptance":{}, "required_evidence":[], "resources":["server"], "change_paths":["server/virtual-table-*.mjs"], "prompt":"Inspect the failing virtual-table regression log. Reproduce the smallest failure; implement a minimal fix and targeted assertion. Preserve scope and authorization limits. Run the targeted test and full local simulation only after regression passes."}],
+      "revalidation": {"id":"retest-virtual-table-regression", "kind":"qa", "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node", "./.tools/vitest-run.mjs", "--run", "server/virtual-table-sim-regression.test.mjs"], "acceptance":{"exit_code":0,"log_regex":["Tests\\s+\\d+ passed"]}}
+    },
+    {
+      "id": "run-virtual-table-simulation",
+      "title": "Run full local virtual-table simulation and require all clients pass",
+      "status": "waiting_dependency",
+      "kind": "qa",
+      "owner": "qa",
+      "attempts": 0,
+      "max_attempts": 2,
+      "retry_safe": true,
+      "priority": 5,
+      "depends_on": ["verify-virtual-table-regressions"],
+      "command": ["/media/giovanni/HD/Projetos/RPG-Alpha/scripts/run-virtual-table-local.sh"],
+      "acceptance": {"exit_code":0,"log_regex":["MASTER.*código 0","PLAYER-1.*código 0","PLAYER-2.*código 0","PLAYER-3.*código 0","PLAYER-4.*código 0","SIMULAÇÃO COMPLETA"]},
+      "required_evidence": [],
+      "recovery_steps": [{"id":"diagnose-full-simulation-failure", "kind":"codex", "role":"development", "retry_safe":false, "acceptance":{}, "required_evidence":[], "resources":["server"], "change_paths":["server/virtual-table-*.mjs"], "prompt":"Inspect the failed full simulation log, identify which process or assertion failed, trace the specific state/message flow, and implement one minimal fix with a regression test. Keep a finite repair attempt and do not claim success unless every process exits zero."}],
+      "revalidation": {"id":"rerun-full-simulation", "kind":"qa", "command":["/media/giovanni/HD/Projetos/RPG-Alpha/scripts/run-virtual-table-local.sh"], "acceptance":{"exit_code":0,"log_regex":["MASTER.*código 0","PLAYER-1.*código 0","PLAYER-2.*código 0","PLAYER-3.*código 0","PLAYER-4.*código 0"]}}
+    },
+    {
+      "id": "create-six-agent-playtest-harness",
+      "title": "Create Playwright harness for one master and five isolated synthetic players",
+      "status": "ready",
+      "kind": "codex",
+      "role": "development",
+      "attempts": 0,
+      "max_attempts": 2,
+      "retry_safe": false,
+      "priority": 20,
+      "depends_on": ["verify-ruleset-changes"],
+      "change_paths": ["tests/*playtest*", "server/*playtest*", "package.json"],
+      "prompt": "Build a reproducible local Playwright playtest harness with one master and five independently isolated synthetic browser contexts. Use only project-supported flows and synthetic accounts/data; no services with charges, no real users, no public deploy, and no JEV. Produce machine-readable per-agent and per-category evaluation evidence, keep the original thresholds unchanged, and add validation tests. Run the harness tests and typecheck.",
+      "acceptance": {"require_changes":true},
+      "required_evidence":[".mission/evidence/six-agent-harness.json"],
+      "validation_commands": [{"kind":"qa","command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","node_modules/typescript/bin/tsc","--noEmit"],"acceptance":{"exit_code":0}}, {"kind":"qa","command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","./.tools/vitest-run.mjs","--run","tests/six-agent-playtest.test.ts"],"acceptance":{"exit_code":0,"log_regex":["Tests\\s+\\d+ passed"]}}]
+    },
+    {
+      "id": "playtest-dnd-round-1",
+      "title": "Run first D&D 5e six-agent synthetic campaign and scorecard",
+      "status": "waiting_dependency","kind":"qa","system":"dnd5e","attempts":0,"max_attempts":2,"retry_safe":true,"priority":30,
+      "round": 1,
+      "depends_on":["create-six-agent-playtest-harness"],
+      "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","./.tools/vitest-run.mjs","--run","tests/six-agent-playtest.test.ts","-t","dnd5e"],
+      "acceptance":{"exit_code":0,"log_regex":["PLAYTEST_EVIDENCE dnd5e round=1 agents=6"],"scorecards":[{"path":".mission/evidence/playtest-dnd5e-round-1.json","minimum_agents":6,"categories":["rules","clarity","engagement","fairness","continuity"],"minimum_score":9}]},"required_evidence":[".mission/evidence/playtest-dnd5e-round-1.json"]
+    },
+    {
+      "id": "playtest-3det-round-1",
+      "title": "Run first 3DeT Victory six-agent synthetic campaign and scorecard",
+      "status":"waiting_dependency","kind":"qa","system":"3det-victory","round":1,"attempts":0,"max_attempts":2,"retry_safe":true,"priority":31,
+      "depends_on":["create-six-agent-playtest-harness"],
+      "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","./.tools/vitest-run.mjs","--run","tests/six-agent-playtest.test.ts","-t","3det-victory"],
+      "acceptance":{"exit_code":0,"log_regex":["PLAYTEST_EVIDENCE 3det-victory round=1 agents=6"],"scorecards":[{"path":".mission/evidence/playtest-3det-victory-round-1.json","minimum_agents":6,"categories":["rules","clarity","engagement","fairness","continuity"],"minimum_score":9}]},"required_evidence":[".mission/evidence/playtest-3det-victory-round-1.json"]
+    },
+    {
+      "id": "playtest-ordem-round-1",
+      "title": "Run first Ordem Paranormal six-agent synthetic campaign and scorecard",
+      "status":"waiting_dependency","kind":"qa","system":"ordem-compatible","round":1,"attempts":0,"max_attempts":2,"retry_safe":true,"priority":32,
+      "depends_on":["create-six-agent-playtest-harness"],
+      "command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","./.tools/vitest-run.mjs","--run","tests/six-agent-playtest.test.ts","-t","ordem-compatible"],
+      "acceptance":{"exit_code":0,"log_regex":["PLAYTEST_EVIDENCE ordem-compatible round=1 agents=6"],"scorecards":[{"path":".mission/evidence/playtest-ordem-compatible-round-1.json","minimum_agents":6,"categories":["rules","clarity","engagement","fairness","continuity"],"minimum_score":9}]},"required_evidence":[".mission/evidence/playtest-ordem-compatible-round-1.json"]
+    },
+    {
+      "id":"playtest-dnd-round-2","title":"Run second consecutive D&D 5e six-agent campaign", "status":"waiting_dependency","kind":"qa","system":"dnd5e","round":2,"attempts":0,"max_attempts":2,"retry_safe":true,"priority":35,
+      "depends_on":["playtest-dnd-round-1"],"command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","/media/giovanni/HD/Projetos/RPG-Alpha/node_modules/vitest/vitest.mjs","run","tests/six-agent-playtest.test.ts","-t","dnd5e round 2"],
+      "acceptance":{"exit_code":0,"log_regex":["PLAYTEST_EVIDENCE dnd5e round=2 agents=6"],"scorecards":[{"path":".mission/evidence/playtest-dnd5e-round-2.json","minimum_agents":6,"categories":["rules","clarity","engagement","fairness","continuity"],"minimum_score":9}]},"required_evidence":[".mission/evidence/playtest-dnd5e-round-2.json"]
+    },
+    {
+      "id":"playtest-3det-round-2","title":"Run second consecutive 3DeT Victory six-agent campaign", "status":"waiting_dependency","kind":"qa","system":"3det-victory","round":2,"attempts":0,"max_attempts":2,"retry_safe":true,"priority":36,
+      "depends_on":["playtest-3det-round-1"],"command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","/media/giovanni/HD/Projetos/RPG-Alpha/node_modules/vitest/vitest.mjs","run","tests/six-agent-playtest.test.ts","-t","3det-victory round 2"],
+      "acceptance":{"exit_code":0,"log_regex":["PLAYTEST_EVIDENCE 3det-victory round=2 agents=6"],"scorecards":[{"path":".mission/evidence/playtest-3det-victory-round-2.json","minimum_agents":6,"categories":["rules","clarity","engagement","fairness","continuity"],"minimum_score":9}]},"required_evidence":[".mission/evidence/playtest-3det-victory-round-2.json"]
+    },
+    {
+      "id":"playtest-ordem-round-2","title":"Run second consecutive Ordem Paranormal six-agent campaign", "status":"waiting_dependency","kind":"qa","system":"ordem-compatible","round":2,"attempts":0,"max_attempts":2,"retry_safe":true,"priority":37,
+      "depends_on":["playtest-ordem-round-1"],"command":["/home/giovanni/.nvm/versions/node/v22.23.1/bin/node","/media/giovanni/HD/Projetos/RPG-Alpha/node_modules/vitest/vitest.mjs","run","tests/six-agent-playtest.test.ts","-t","ordem-compatible round 2"],
+      "acceptance":{"exit_code":0,"log_regex":["PLAYTEST_EVIDENCE ordem-compatible round=2 agents=6"],"scorecards":[{"path":".mission/evidence/playtest-ordem-compatible-round-2.json","minimum_agents":6,"categories":["rules","clarity","engagement","fairness","continuity"],"minimum_score":9}]},"required_evidence":[".mission/evidence/playtest-ordem-compatible-round-2.json"]
+    },
+    {
       "id": "dnd-playtest",
+      "required_for_mission": false,
       "reason": "Requires validated rule-system support and isolated browser accounts",
       "status": "blocked",
       "title": "D&D 5e six-agent browser campaign"
     },
     {
       "id": "3det-playtest",
+      "required_for_mission": false,
       "reason": "Requires validated rule-system support and isolated browser accounts",
       "status": "blocked",
       "title": "3DeT Victory six-agent browser campaign"
     },
     {
       "id": "ordem-playtest",
+      "required_for_mission": false,
       "reason": "Requires validated rule-system support and isolated browser accounts",
       "status": "blocked",
       "title": "Ordem Paranormal six-agent browser campaign"

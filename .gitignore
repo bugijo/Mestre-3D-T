@@ -31,6 +31,10 @@ coverage
 *.sw?
 .mission/logs/
 .mission/checkpoints/
+.mission/backups/
+.mission/evidence/
+.mission/transaction.json
+.mission/daemon.lock
 .mission/supervisor.lock
 __pycache__/
 *.pyc

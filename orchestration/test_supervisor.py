@@ -26,7 +26,7 @@ class SupervisorCoreTests(unittest.TestCase):
 
     def test_atomic_state_and_task_selection(self):
         state = self.store.load_state()
-        self.assertEqual(state["schema_version"], 1)
+        self.assertEqual(state["schema_version"], 2)
         self.assertEqual(self.store.select_task()["id"], "ready")
         state["counter"] = 3
         self.store.save_state(state)
@@ -41,23 +41,24 @@ class SupervisorCoreTests(unittest.TestCase):
 
     def test_validator_approval_and_rejection(self):
         validator = Validator()
-        self.assertTrue(validator.validate({"exit_code": 0, "changed": True})["approved"])
+        self.assertFalse(validator.validate({"exit_code": 0, "changed": True})["approved"])
+        self.assertTrue(validator.validate({"exit_code": 0, "kind": "qa"}, {"kind": "qa", "acceptance": {"exit_code": 0}})["approved"])
         self.assertFalse(validator.validate({"exit_code": 0, "changed": False})["approved"])
         self.assertFalse(validator.validate({"exit_code": 1, "changed": True})["approved"])
 
     def test_run_once_marks_approved_task(self):
         result = Supervisor(self.store, worker_timeout=2).run_once()
         self.assertTrue(result["approved"])
-        self.assertEqual(self.store.load_task("ready")["status"], "passed")
+        self.assertEqual(self.store.load_task("ready")["status"], "completed")
 
-    def test_no_progress_pauses_after_limit(self):
+    def test_deterministic_qa_uses_exit_status_not_stdout(self):
         task = self.store.load_task("ready")
         task["command"] = ["python3", "-c", "pass"]
         self.store.update_task(task)
         supervisor = Supervisor(self.store, worker_timeout=2, no_progress_limit=1)
         first = supervisor.run_once()
-        self.assertFalse(first["approved"])
-        self.assertEqual(self.store.load_state()["status"], "paused")
+        self.assertTrue(first["approved"])
+        self.assertEqual(self.store.load_task("ready")["status"], "completed")
 
     def test_blocked_backlog_cannot_be_reported_complete(self):
         task = self.store.load_task("ready")
@@ -65,15 +66,37 @@ class SupervisorCoreTests(unittest.TestCase):
         self.store.update_task(task)
         result = Supervisor(self.store).run_once()
         self.assertFalse(result["approved"])
-        self.assertEqual(self.store.load_state()["status"], "blocked")
+        self.assertNotEqual(self.store.load_state()["status"], "completed")
+        self.assertEqual(self.store.load_task("ready")["status"], "failed_terminal")
+        repair = next(t for t in self.store._backlog()["tasks"] if t.get("parent_task") == "ready")
+        self.assertEqual(repair["kind"], "codex")
+        self.assertEqual(repair["max_attempts"], 1)
 
     def test_recoverable_block_is_requeued_within_attempt_budget(self):
         task = self.store.load_task("ready")
-        task.update({"status": "blocked", "auto_recover": True, "attempts": 1, "max_attempts": 2})
+        task.update({"status": "ready", "attempts": 1, "max_attempts": 2, "acceptance": {"exit_code": 0}, "retry_safe": True})
         self.store.update_task(task)
         result = Supervisor(self.store).run_once()
         self.assertTrue(result["approved"])
-        self.assertEqual(self.store.load_task("ready")["status"], "passed")
+        self.assertEqual(self.store.load_task("ready")["status"], "completed")
+
+    def test_exhausted_task_creates_engineering_follow_up(self):
+        task = self.store.load_task("ready")
+        task.update({
+            "command": ["python3", "-c", "raise SystemExit(1)"],
+            "max_attempts": 1,
+            "acceptance": {"exit_code": 0},
+            "on_failure": {
+                "id": "fix-ready",
+                "title": "Investigate ready task",
+                "command": ["python3", "-c", "print('diagnosis')"],
+                "acceptance": {"exit_code": 0, "log_contains": ["diagnosis"]},
+            },
+        })
+        self.store.update_task(task)
+        result = Supervisor(self.store, worker_timeout=2).run_once()
+        self.assertFalse(result["approved"])
+        self.assertEqual(self.store.load_task("fix-ready")["status"], "ready")
 
 
 if __name__ == "__main__":

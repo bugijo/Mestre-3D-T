@@ -85,21 +85,25 @@ async function runSimulation() {
   console.log('\n⏳ Aguardando conclusão da simulação (timeout 180s)...\n')
   
   const allProcs = [{ name: 'MASTER', proc: master }, ...playerProcs]
+  const failures = []
   
   await Promise.all(allProcs.map(p => new Promise(resolve => {
     const timeout = setTimeout(() => {
       console.log(`\n⏰ [${p.name}] Timeout (180s), matando...`)
       p.proc.kill()
+      failures.push(`${p.name}:timeout`)
       resolve()
     }, 180000)
     p.proc.on('exit', (code) => {
       clearTimeout(timeout)
       console.log(`\n✅ [${p.name}] Finalizado com código ${code}`)
+      if (code !== 0) failures.push(`${p.name}:exit-${code}`)
       resolve()
     })
     p.proc.on('error', (err) => {
       clearTimeout(timeout)
       console.log(`\n❌ [${p.name}] Erro: ${err.message}`)
+      failures.push(`${p.name}:error`)
       resolve()
     })
   })))
@@ -107,6 +111,13 @@ async function runSimulation() {
   console.log('\n═══════════════════════════════════════════')
   console.log('  SIMULAÇÃO COMPLETA')
   console.log('═══════════════════════════════════════════\n')
+  if (failures.length > 0) {
+    console.error(`Simulação reprovada: ${failures.join(', ')}`)
+    process.exitCode = 1
+  }
 }
 
-runSimulation().catch(console.error)
+runSimulation().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

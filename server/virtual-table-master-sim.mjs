@@ -149,7 +149,7 @@ class MasterClient {
       let attempts = 0
       const attempt = () => {
         attempts++
-        log(`Conectando ao WebSocket (tentativa ${attempt}/${MAX_CONNECT_ATTEMPTS})...`)
+        log(`Conectando ao WebSocket (tentativa ${attempts}/${MAX_CONNECT_ATTEMPTS})...`)
         this.socket = new WebSocket(WS_URL)
         this.socket.on('open', () => {
           this.connected = true
@@ -350,8 +350,8 @@ class MasterClient {
       
       // Aguardar confirmação de aprovação para este jogador
       try {
-        const approvedMsg = await this.waitFor(
-          m => m.type === 'player:status' && m.participant.id === participantId && m.participant.status === 'approved',
+        await this.waitFor(
+          m => m.type === 'participant:list' && m.participants.some((item) => item.id === participantId && item.status === 'approved'),
           5000
         )
         log(`   ✅ ${participant.playerName} aprovado e recebeu ${character.name}`)
@@ -368,13 +368,9 @@ class MasterClient {
     this.send({ type: 'stage:present', stage })
     this.stageHistory.push(stage)
     
-    // Aguardar broadcast de confirmação (stage:update para o mestre também chega)
-    try {
-      await this.waitFor(m => m.type === 'stage:update' && m.stage.id === stage.id, 3000)
-      log(`✅ Cena "${stage.title}" apresentada e confirmada`)
-    } catch (e) {
-      log(`⚠️ Timeout aguardando confirmação da cena (pode ter sido entregue aos jogadores)`)
-    }
+    // stage:update é enviado apenas aos jogadores; o envio acima é a confirmação do mestre.
+    await delay(100)
+    log(`✅ Cena "${stage.title}" enviada aos jogadores`)
   }
 
   async sendEvent(event, description = '') {
@@ -410,12 +406,9 @@ class MasterClient {
     this.send({ type: 'stage:present', stage: secretStage })
     this.stageHistory.push(secretStage)
     
-    try {
-      await this.waitFor(m => m.type === 'stage:update' && m.stage.id === secretStage.id, 3000)
-      log(`✅ Segredo enviado para ${targetParticipant?.playerName}`)
-    } catch (e) {
-      log(`⚠️ Timeout aguardando confirmação do segredo`)
-    }
+    // stage:update é enviado apenas ao jogador da audiência restrita.
+    await delay(100)
+    log(`✅ Segredo enviado para ${targetParticipant?.playerName}`)
   }
 
   async updateProjection(projection, description = '') {

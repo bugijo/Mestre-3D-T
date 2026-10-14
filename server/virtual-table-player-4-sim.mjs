@@ -43,7 +43,7 @@ class TestClient {
       let attempts = 0
       const attempt = () => {
         attempts++
-        this.log(`Conectando (tentativa ${attempt}/${MAX_CONNECT_ATTEMPTS})...`)
+        this.log(`Conectando (tentativa ${attempts}/${MAX_CONNECT_ATTEMPTS})...`)
         this.socket = new WebSocket(SERVER_URL)
         this.socket.on('open', () => {
           this.connected = true
@@ -158,7 +158,7 @@ async function main() {
     player.log(`Participante ID: ${player.participantId}`)
 
     if (statusMsg.participant.status === 'pending') {
-      const approvedMsg = await player.waitFor(m => m.type === 'player:status' && m.participant.status === 'approved')
+      const approvedMsg = await player.waitFor(m => m.type === 'player:status' && m.participant.status === 'approved', 30000)
       player.log(`Aprovado! Personagem: ${approvedMsg.participant.characterId}`)
       player.characterId = approvedMsg.participant.characterId
     } else {
@@ -342,6 +342,9 @@ async function main() {
     player.failureCount++
   } finally {
     player.close()
+    const blocked = Object.values(player.securityTests).filter(t => t.blocked).length
+    const total = Object.values(player.securityTests).filter(t => t.attempted).length
+    if (blocked !== total) player.failureCount++
     console.log('\n═══════════════════════════════════════════')
     console.log('  RESUMO - PLAYER-4-SIM (TESTES DE SEGURANÇA)')
     console.log('═══════════════════════════════════════════')
@@ -357,10 +360,9 @@ async function main() {
         console.log(`      Resposta: ${JSON.stringify(result.response).slice(0, 200)}`)
       }
     }
-    const blocked = Object.values(summary.securityTests).filter(t => t.blocked).length
-    const total = Object.values(summary.securityTests).filter(t => t.attempted).length
     console.log(`\n  Resultado: ${blocked}/${total} testes bloqueados corretamente`)
     console.log('═══════════════════════════════════════════\n')
+    process.exitCode = summary.failures > 0 ? 1 : 0
   }
 }
 

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "acceptance": {
+    "minimum_score_each_agent_category": 9,
+    "consecutive_rounds_per_system": 2,
+    "critical_or_high_open": 0,
+    "public_deploy": false,
+    "paid_api_or_jev": false,
+    "real_user_data": false
+  },
+  "phases": [
+    {"id":"simulator", "objective":"Fix and verify virtual table using local isolated accounts; all master/player exits and assertions pass."},
+    {"id":"rulesets", "systems":["dnd5e","3det-victory","ordem-compatible"], "objective":"Verify registered rules, character creation, campaign flow, combat and deterministic tests for each system."},
+    {"id":"agents", "count":6, "objective":"Create one master and five independent synthetic player profiles with distinct sessions and skills."},
+    {"id":"playtests", "rounds_per_system":2, "objective":"Run browser-isolated campaigns; collect per-agent/per-category scores and issue evidence."},
+    {"id":"repair", "objective":"Convert observed defects into bounded engineering tasks, fix, rerun regression and repeat playtest."}
+  ],
+  "rule": "A phase advances only from deterministic evidence on disk; never lower acceptance thresholds."
+}

@@ -37,7 +37,7 @@ class TestClient {
       let attempts = 0
       const attempt = () => {
         attempts++
-        this.log(`Conectando${reconnectToken ? ' (reconexão)' : ''} (tentativa ${attempt}/${MAX_CONNECT_ATTEMPTS})...`)
+        this.log(`Conectando${reconnectToken ? ' (reconexão)' : ''} (tentativa ${attempts}/${MAX_CONNECT_ATTEMPTS})...`)
         this.socket = new WebSocket(SERVER_URL)
         this.socket.on('open', () => {
           this.connected = true
@@ -270,6 +270,7 @@ async function main() {
     console.log(`  Eventos pós-reconexão: ${summary.eventsAfterReconnect}`)
     console.log(`  ActionIDs únicos: ${summary.duplicateActionIds}`)
     console.log('═══════════════════════════════════════════\n')
+    process.exitCode = summary.failures > 0 ? 1 : 0
   }
 }
 

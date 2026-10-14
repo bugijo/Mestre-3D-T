@@ -36,7 +36,7 @@ class TestClient {
       let attempts = 0
       const attempt = () => {
         attempts++
-        this.log(`Conectando (tentativa ${attempt}/${MAX_CONNECT_ATTEMPTS})...`)
+        this.log(`Conectando (tentativa ${attempts}/${MAX_CONNECT_ATTEMPTS})...`)
         this.socket = new WebSocket(SERVER_URL)
         this.socket.on('open', () => {
           this.connected = true
@@ -263,6 +263,7 @@ async function main() {
       console.log(`  Conteúdo: ${summary.secretContent}`)
     }
     console.log('═══════════════════════════════════════════\n')
+    process.exitCode = summary.failures > 0 ? 1 : 0
   }
 }
 

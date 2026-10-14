@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "workspace": "/media/giovanni/HD/Projetos/RPG-Alpha",
+  "poll_seconds": 2,
+  "idle_seconds": 600,
+  "diagnostic_grace_seconds": 120,
+  "max_generated_tasks": 24,
+  "jev_enabled": false,
+  "external_api_spend_allowed": false,
+  "public_deploy_allowed": false,
+  "models": {
+    "architect": {"model": "gpt-6-astra", "reasoning": "high", "exceptional_only": true},
+    "development": {"model": "gpt-6-luna", "reasoning": "medium"},
+    "qa": {"model": "gpt-6-luna", "reasoning": "low"},
+    "narrative": {"provider": "local-or-free", "model": "none", "reasoning": "none", "codex_fallback": "gpt-6-luna", "requires_explicit_task_role": true}
+  }
+}
