@@ -82,7 +82,7 @@
       "title": "Run security suite"
     },
     {
-      "attempts": 1,
+      "attempts": 3,
       "auto_recover": true,
       "command": [
         "scripts/run-virtual-table-local.sh"
@@ -93,7 +93,7 @@
       "id": "virtual-table-audit",
       "last_recovery": 1791943079.6667333,
       "max_attempts": 3,
-      "status": "ready",
+      "status": "blocked",
       "title": "Run existing virtual-table simulation"
     },
     {
@@ -115,6 +115,19 @@
       "max_attempts": 1,
       "status": "passed",
       "title": "Run bounded Codex worker smoke test"
+    },
+    {
+      "attempts": 1,
+      "command": [
+        "scripts/run-virtual-table-local.sh"
+      ],
+      "depends_on": [
+        "baseline-build"
+      ],
+      "id": "virtual-table-local",
+      "max_attempts": 1,
+      "status": "passed",
+      "title": "Run virtual-table simulation with managed local server"
     },
     {
       "id": "dnd-playtest",

@@ -1,3 +1,3 @@
 # Próxima ação
 
-Resolver ou provisionar Node 20+ para repetir Vitest/security; iniciar o servidor local correto antes de repetir a simulação virtual; reautenticar o Codex CLI; depois implementar/validar os três sistemas de regras antes dos playtests.
+Inspecionar o resultado de `virtual-table-local`; corrigir as falhas do simulador se necessário; depois preparar a matriz de suporte dos três sistemas de regras e os playtests Playwright independentes.

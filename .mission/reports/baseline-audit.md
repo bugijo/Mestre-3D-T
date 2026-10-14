@@ -30,6 +30,17 @@
 
 The CLI was invoked with `codex exec --ephemeral -s read-only`. The binary started, but the run timed out after the local Codex auth layer reported `AuthorizationRequired` and token refresh failure. Therefore the supervisor can locate and launch the CLI, but an authenticated engineering worker is currently blocked.
 
+## Recovery run — 2026-10-13
+
+- NVM already provided Node `v22.23.1`; the systemd unit was updated with an absolute PATH so background tasks use it instead of `/usr/bin/node v18.19.1`.
+- `npm run test:security`: PASS, 3 files / 11 tests.
+- Full Vitest regression after excluding the Playwright-only `tests/security.spec.ts`: PASS, 40 files / 114 tests.
+- `npm run test:lan`: PASS, including authorization, private projection, stage, deduplication, concurrency, shutdown, and reconnection.
+- `node server/playtest-e2e.mjs`: PASS, 28 checks across health, session creation, three players, private secret delivery, map/tokens, combat, rewards, and persistence.
+- `codex login status`: Logged in using ChatGPT. A bounded `codex exec --ephemeral -s read-only` returned `CODEX_RUNNER_READY`; MCP OAuth warnings remain non-fatal for this worker smoke test.
+- Autonomous proof: the service selected `baseline-tests`, persisted `passed`, then selected `security-audit` without user input; both passed and `codex-smoke` also passed.
+- `virtual-table-local` is currently running through the managed local-server wrapper. The legacy four-player script has known assertion/time-out behavior and is not yet marked passed.
+
 ## Honest status
 
 No RPG campaign is marked approved. No 9/10 score is claimed. No public deploy, paid service, real account, or JEV spend was used. Physical-device accessibility and human playtesting remain unvalidated.

@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "issues": [
-    {"id": "ENV-NODE-20", "severity": "high", "status": "open", "summary": "Locked jsdom/Vitest packages require Node 20+, but the host is Node 18.19.1."},
-    {"id": "AUTH-CODEX", "severity": "high", "status": "blocked", "summary": "codex exec starts but token refresh fails with AuthorizationRequired."},
-    {"id": "SIM-SERVER", "severity": "high", "status": "open", "summary": "Virtual-table simulation targets 192.168.3.113:4173 and refuses connection when no server is running."},
+    {"id": "ENV-NODE-20", "severity": "high", "status": "resolved", "summary": "Systemd now uses installed Node 22.23.1; Vitest and security suites pass."},
+    {"id": "AUTH-CODEX", "severity": "medium", "status": "mitigated", "summary": "codex login status is authenticated and bounded codex exec returns CODEX_RUNNER_READY; MCP OAuth warnings remain."},
+    {"id": "SIM-SERVER", "severity": "high", "status": "in-progress", "summary": "Local managed server and 127.0.0.1 defaults are fixed; legacy virtual-table assertions still fail and require repair."},
     {"id": "RULE-SYSTEMS", "severity": "high", "status": "blocked", "summary": "Repository evidence is centered on 3D&T; D&D 5e and Ordem Paranormal support is not yet validated."}
   ]
 }
