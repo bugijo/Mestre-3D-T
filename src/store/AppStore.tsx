@@ -16,7 +16,7 @@ import {
 } from '@/lib/campaignSystems'
 import { createDefaultSnapshot } from '@/store/defaultData'
 import { getRuleset } from '@/rulesets/registry'
-import { getInitiativeValue } from '@/rulesets/initiative'
+import { rollInitiative } from '@/rulesets/initiative'
 
 type AppState = AppSnapshot
 
@@ -482,7 +482,7 @@ function reducer(state: AppState, action: Action): AppState {
         sceneId: action.sceneId,
         round: 1,
         currentTurnIndex: 0,
-        participants: action.participants.slice().sort((a, b) => b.initiative - a.initiative),
+        participants: action.participants.slice().sort((a, b) => b.initiative - a.initiative || (b.initiativeTiebreak ?? 0) - (a.initiativeTiebreak ?? 0)),
         isActive: true,
         startedAt: Date.now(),
         endedAt: null,
@@ -1090,11 +1090,13 @@ const AppStoreContext = createContext<AppStoreApi | null>(null)
           .map((c) => {
             const maxHp = getCharacterMaxHp(c!)
             const maxMp = getCharacterMaxMp(c!)
+            const rolled = rollInitiative(c!, ruleset)
             return {
               id: createId(),
               characterId: c!.id,
               name: c!.name,
-              initiative: getInitiativeValue(c!, ruleset.combat.initiativeAttributeId),
+              initiative: rolled.initiative,
+              initiativeTiebreak: rolled.tiebreak,
               currentHp: clamp(c!.currentHp, 0, maxHp),
               maxHp,
               currentMp: clamp(c!.currentMp, 0, maxMp),

@@ -17,6 +17,7 @@ import { getCharacterMaxHp, getCharacterMaxMp } from '@/domain/models'
 import { LiveSessionHostPanel } from '@/components/live/LiveSessionHostPanel'
 import { DirectorBar } from '@/components/live/DirectorBar'
 import { useOptionalLiveSession } from '@/realtime/LiveSessionContext'
+import { getRulesetIdForCampaign } from '@/lib/campaignSystems'
 
 export function SessionRunner() {
   const { state, startSession, endSession, setActiveScene, startCombatFromScene, addNote, deleteNote, toggleNoteImportant } = useAppStore()
@@ -474,17 +475,18 @@ export function SessionRunner() {
         >
           <DiceRoller
             className="flex-shrink-0"
+            rulesetId={activeCampaign?.rulesetId ?? getRulesetIdForCampaign(activeCampaign?.system)}
             onRoll={(roll) => {
               setRecentRolls((previous) => [roll, ...previous].slice(0, 20))
               live?.sendEvent(
                 'dice',
-                { expression: roll.label || `${roll.diceCount}d6`, rolls: roll.results, total: roll.total, context: activeScene?.name || '' },
+                { expression: roll.expression, label: roll.label, rolls: roll.results, total: roll.total, context: activeScene?.name || '' },
                 { kind: 'all' },
               )
-              if (roll.diceCount > 1 && roll.results.every((result) => result === 6)) {
+              if (roll.outcome === 'critical') {
                 ;(window as any).notifyInGame?.('Critico!', 'success')
               }
-              if (roll.diceCount > 1 && roll.results.every((result) => result === 1)) {
+              if (roll.outcome === 'fumble') {
                 ;(window as any).notifyInGame?.('Falha critica!', 'error')
               }
             }}

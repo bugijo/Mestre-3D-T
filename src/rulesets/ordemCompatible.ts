@@ -91,6 +91,7 @@ export const ordemCompatibleRuleset: Ruleset = {
   },
   dice: {
     defaultExpression: '1d20kh1',
+    dieSides: 20,
     roll: rollOrdemCompatible,
   },
   progression: {

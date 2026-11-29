@@ -28,13 +28,17 @@ describe('campaign to combat ruleset flow', () => {
     await waitFor(() => expect(!!current).toBe(true))
     const sceneId = current.state.session.activeSceneId
     const character = current.state.characters.find((entry: any) => entry.type === 'PLAYER')
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99)
     current.startCombatFromScene(sceneId)
+    randomSpy.mockRestore()
 
     await waitFor(() => expect(current.state.session.activeCombatId).not.toBeNull())
     const combat = current.state.combats.find((entry: any) => entry.id === current.state.session.activeCombatId)
     const participant = combat.participants.find((entry: any) => entry.characterId === character.id)
 
     expect(current.state.campaigns[0].rulesetId).toBe('ordem-compatible')
-    expect(participant.initiative).toBe(character.skill)
+    // Iniciativa rolada: teste de Agilidade (d20, maior resultado); random 0.99 → 20.
+    expect(participant.initiative).toBe(20)
+    expect(participant.initiativeTiebreak).toBe(character.ordem?.attributes.agility ?? character.skill)
   })
 })

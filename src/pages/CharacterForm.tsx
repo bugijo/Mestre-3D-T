@@ -48,7 +48,7 @@ import {
   type SupportedCharacterSystem,
   type ThreeDetBuilderState,
 } from '@/lib/characterRules'
-import { calcVictoryMaxHp, calcVictoryMaxMp, type CharacterType } from '@/domain/models'
+import { calcVictoryMaxHp, calcVictoryMaxMp, calcVictoryMaxPa, type CharacterType } from '@/domain/models'
 import type { Character, EquipmentItem } from '@/domain/models'
 import type { OrdemCompatibleCharacterData } from '@/domain/v1'
 import { getSupportedCharacterSystemForCampaign, normalizeCampaignSystem } from '@/lib/campaignSystems'
@@ -684,9 +684,10 @@ function ThreeDetGuidedBuilder({
           <CounterCard label="Habilidade" value={state.skill} onChange={(value) => onChange({ ...state, skill: value })} />
           <CounterCard label="Resistencia" value={state.resistance} onChange={(value) => onChange({ ...state, resistance: value })} />
         </div>
-        <div className="mt-4 grid gap-3 md:grid-cols-4">
+        <div className="mt-4 grid gap-3 md:grid-cols-5">
           <SummaryTile label="PV" value={`${maxHp}`} icon={<Heart size={14} className="text-rose-300" />} />
           <SummaryTile label="PM" value={`${maxMp}`} icon={<Zap size={14} className="text-sky-300" />} />
+          <SummaryTile label="PA" value={`${calcVictoryMaxPa(state.power)}`} icon={<Sparkles size={14} className="text-yellow-300" />} />
           <SummaryTile label="Gastos" value={`${points.spent}/${THREE_DET_POINTS_BUDGET}`} icon={<Sparkles size={14} className="text-amber-300" />} />
           <SummaryTile label="Desvantagens" value={`${points.disadvantageCredits}/${THREE_DET_DISADVANTAGE_CAP}`} icon={<AlertTriangle size={14} className="text-amber-300" />} />
         </div>

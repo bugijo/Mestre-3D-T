@@ -198,6 +198,8 @@ export type CombatParticipant = {
   characterId: string | null
   name: string
   initiative: number
+  /** Valor bruto do atributo de iniciativa, para desempate (3DeT: maior H age primeiro). */
+  initiativeTiebreak?: number
   currentHp: number
   maxHp: number
   currentMp: number | null
@@ -264,11 +266,14 @@ export type AudioState = {
 export type GameSystem = 'DND5E' | '3DT'
 export type DndAbilityKey = 'STR' | 'DEX' | 'CON' | 'INT' | 'WIS' | 'CHA'
 export type ThreeDetSkillId =
+  | 'ANIMAIS'
   | 'ARTES'
   | 'ESPORTE'
   | 'INFLUENCIA'
   | 'LUTA'
   | 'MANHA'
+  | 'MAQUINAS'
+  | 'MEDICINA'
   | 'MISTICA'
   | 'PERCEPCAO'
   | 'SABER'
@@ -276,22 +281,28 @@ export type ThreeDetSkillId =
 
 export type ThreeDetTraitId =
   | 'AGIL'
+  | 'ALCANCE'
+  | 'ANULACAO'
   | 'ARTEFATO'
   | 'ATAQUE_ESPECIAL'
   | 'CARISMATICO'
+  | 'DEFESA_ESPECIAL'
   | 'FORTE'
   | 'GENIO'
   | 'ILUSAO'
+  | 'MAESTRIA'
   | 'MAGIA'
   | 'RESOLUTO'
   | 'SENTIDO'
   | 'VIGOROSO'
   | 'ANTIPATICO'
   | 'ATRAPALHADO'
+  | 'CODIGO'
   | 'DIFERENTE'
   | 'FRACOTE'
   | 'FRAGIL'
   | 'INDECISO'
+  | 'INFAME'
   | 'TAPADO'
 
 export type ThreeDetArchetypeId = 'HUMANO' | 'ELFO' | 'KEMONO' | 'OSTEON'
@@ -307,6 +318,8 @@ export type ThreeDetCharacterData = {
   disadvantagePoints: number
   maxHp: number
   maxMp: number
+  /** Pontos de Ação = Poder (3DeT Victory). Opcional em fichas antigas. */
+  maxPa?: number
 }
 
 export type DndCharacterData = {
@@ -319,6 +332,8 @@ export type DndCharacterData = {
   armorClass: number
   maxHp: number
   startingEquipment?: string[]
+  savingThrowProficiencies?: DndAbilityKey[]
+  skillProficiencies?: string[]
 }
 
 export type RewardRule = {
@@ -375,6 +390,10 @@ export function calcVictoryMaxHp(resistance: number) {
 
 export function calcVictoryMaxMp(skill: number) {
   return Math.max(1, Math.floor(skill) * 5)
+}
+
+export function calcVictoryMaxPa(power: number) {
+  return Math.max(0, Math.floor(power))
 }
 
 export function isDndCharacter(character: Pick<Character, 'dnd'>) {

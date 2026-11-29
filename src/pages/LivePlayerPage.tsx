@@ -4,6 +4,8 @@ import { Backpack, Check, Dice5, Heart, Pause, Play, Radio, ShieldAlert, Sparkle
 import { useOptionalLiveSession } from '@/realtime/LiveSessionContext'
 import type { StagePresentation } from '@/realtime/protocol'
 import { getRuleset } from '@/rulesets/registry'
+import { getCharacterAttributeValue, getCharacterResources } from '@/rulesets/characterValues'
+import type { RollKind } from '@/rulesets/types'
 import { cn } from '@/lib/cn'
 
 const PLAYER_NAME_KEY = 'dk-live:player-name'
@@ -80,17 +82,22 @@ function ApprovedPlayerView() {
   const [feedbackSent, setFeedbackSent] = useState(false)
   const [consent, setConsent] = useState(false)
 
-  const resources = useMemo(() => {
-    if (character?.ordem) return ruleset.character.resources.map((definition) => ({ ...definition, ...character.ordem!.resources[definition.id as keyof typeof character.ordem.resources] }))
-    return [
-      { id: 'health', label: 'Pontos de Vida', shortLabel: 'PV', color: '#a95c61', current: character?.currentHp ?? 0, max: character?.currentHp ?? 0 },
-      { id: 'effort', label: 'Esforço', shortLabel: 'PE', color: '#b38a5b', current: character?.currentMp ?? 0, max: character?.currentMp ?? 0 },
-    ]
-  }, [character, ruleset.character.resources])
+  const [edge, setEdge] = useState<'none' | 'gain' | 'loss'>('none')
+  const [skilled, setSkilled] = useState(false)
+  const [rollKind, setRollKind] = useState<RollKind>('check')
+  const resources = useMemo(() => getCharacterResources(character, ruleset), [character, ruleset])
 
   const roll = () => {
-    const value = character?.ordem?.attributes[attributeId as keyof typeof character.ordem.attributes] ?? 1
-    const result = ruleset.dice.roll({ attributeId, attributeValue: value, bonus })
+    const value = getCharacterAttributeValue(character, ruleset, attributeId)
+    const result = ruleset.dice.roll({
+      attributeId,
+      attributeValue: value,
+      bonus,
+      kind: rollKind,
+      skilled,
+      gains: edge === 'gain' ? 1 : 0,
+      losses: edge === 'loss' ? 1 : 0,
+    })
     setLastRoll(result)
     live.sendEvent('dice', { ...result, attributeId, context: projection.scene?.name || '' }, visibility === 'master' ? { kind: 'master' } : { kind: 'all' })
   }
@@ -128,10 +135,20 @@ function ApprovedPlayerView() {
         <aside className="space-y-4">
           <section className="dossier-card p-4">
             <div className="mb-4 flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-[#caa6a3]"><Dice5 size={14} /> Rolagem</div>
-            <select value={attributeId} onChange={(event) => setAttributeId(event.target.value)} className="field mb-3">{ruleset.character.attributes.map((attribute) => <option key={attribute.id} value={attribute.id}>{attribute.label} ({character?.ordem?.attributes[attribute.id as keyof typeof character.ordem.attributes] ?? 1})</option>)}</select>
+            <select value={attributeId} onChange={(event) => setAttributeId(event.target.value)} className="field mb-3">{ruleset.character.attributes.map((attribute) => <option key={attribute.id} value={attribute.id}>{attribute.label} ({getCharacterAttributeValue(character, ruleset, attribute.id)})</option>)}</select>
+            {ruleset.id === 'dnd5e' || ruleset.id === '3det-victory' ? (
+              <div className="mb-3 grid grid-cols-2 gap-2">
+                <label><span className="field-label">{ruleset.id === 'dnd5e' ? 'Vantagem' : 'Ganho / Perda'}</span><select aria-label="Vantagem ou desvantagem" value={edge} onChange={(event) => setEdge(event.target.value as typeof edge)} className="field mt-1"><option value="none">Normal</option><option value="gain">{ruleset.id === 'dnd5e' ? 'Vantagem' : 'Ganho (+1D)'}</option><option value="loss">{ruleset.id === 'dnd5e' ? 'Desvantagem' : 'Perda (−1D)'}</option></select></label>
+                {ruleset.id === 'dnd5e' ? (
+                  <label><span className="field-label">Tipo</span><select aria-label="Tipo de rolagem" value={rollKind} onChange={(event) => setRollKind(event.target.value as RollKind)} className="field mt-1"><option value="check">Teste</option><option value="attack">Ataque</option><option value="save">Salvaguarda</option><option value="death-save">Contra a morte</option></select></label>
+                ) : (
+                  <label className="flex items-end gap-2 pb-2 text-sm text-white"><input type="checkbox" checked={skilled} onChange={(event) => setSkilled(event.target.checked)} /> Perícia (+1D)</label>
+                )}
+              </div>
+            ) : null}
             <div className="grid grid-cols-2 gap-2"><label><span className="field-label">Bônus</span><input type="number" value={bonus} onChange={(event) => setBonus(Number(event.target.value))} className="field mt-1" /></label><label><span className="field-label">Visibilidade</span><select value={visibility} onChange={(event) => setVisibility(event.target.value as 'public' | 'master')} className="field mt-1"><option value="public">Pública</option><option value="master">Só Mestre</option></select></label></div>
             <button type="button" onClick={roll} className="btn-primary mt-3 w-full"><Dice5 size={16} /> Rolar</button>
-            {lastRoll ? <div className="mt-3 rounded-xl border border-[#a65c61]/30 bg-[#a65c61]/10 p-3 text-center"><div className="text-xs text-text-muted">{lastRoll.expression} · {lastRoll.rolls.join(', ')}</div><div className="mt-1 text-3xl font-bold text-white">{lastRoll.total}</div></div> : null}
+            {lastRoll ? <div className="mt-3 rounded-xl border border-[#a65c61]/30 bg-[#a65c61]/10 p-3 text-center"><div className="text-xs text-text-muted">{lastRoll.expression} · {lastRoll.rolls.join(', ')}</div><div className="mt-1 text-3xl font-bold text-white">{lastRoll.total}</div>{lastRoll.outcome === 'critical' ? <div className="mt-1 text-xs font-bold text-amber-300">{ruleset.id === '3det-victory' ? `Acerto crítico ×${lastRoll.criticals ?? 1}` : 'Crítico!'}</div> : lastRoll.outcome === 'fumble' ? <div className="mt-1 text-xs font-bold text-red-400">Falha crítica</div> : null}</div> : null}
           </section>
 
           <section className="dossier-card p-4">

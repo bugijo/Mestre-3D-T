@@ -12,6 +12,7 @@ import type {
 import {
   calcVictoryMaxHp,
   calcVictoryMaxMp,
+  calcVictoryMaxPa,
 } from '@/domain/models'
 import { createId } from '@/lib/id'
 
@@ -79,6 +80,7 @@ type DndClassDef = {
   id: DndClassId
   label: string
   hitDie: number
+  savingThrows: DndAbilityKey[]
   primaryAbilities: DndAbilityKey[]
   description: string
   startingEquipment: string[]
@@ -88,6 +90,8 @@ type DndClassDef = {
 type DndRaceDef = {
   id: DndRaceId
   label: string
+  /** PV extra por nivel (ex.: Tenacidade Ana do Anao da Colina). */
+  hpBonusPerLevel?: number
   description: string
   abilityBonuses: Partial<Record<DndAbilityKey, number>>
   traits: string[]
@@ -96,6 +100,7 @@ type DndRaceDef = {
 type DndBackgroundDef = {
   id: DndBackgroundId
   label: string
+  skillProficiencies: string[]
   description: string
 }
 
@@ -146,11 +151,14 @@ export const THREE_DET_ARCHETYPES: Record<ThreeDetArchetypeId, ThreeDetArchetype
 }
 
 export const THREE_DET_SKILLS: Record<ThreeDetSkillId, ThreeDetSkill> = {
+  ANIMAIS: { id: 'ANIMAIS', label: 'Animais', description: 'Lidar, cuidar e montar animais.' },
   ARTES: { id: 'ARTES', label: 'Artes', description: 'Atuacao, musica, pintura e expressoes artisticas.' },
   ESPORTE: { id: 'ESPORTE', label: 'Esporte', description: 'Acrobacia, competicao e controle corporal.' },
   INFLUENCIA: { id: 'INFLUENCIA', label: 'Influencia', description: 'Persuasao, etiqueta e impressao social.' },
   LUTA: { id: 'LUTA', label: 'Luta', description: 'Combate corpo a corpo, armas e postura ofensiva.' },
   MANHA: { id: 'MANHA', label: 'Manha', description: 'Furtividade, truques, crime e improviso urbano.' },
+  MAQUINAS: { id: 'MAQUINAS', label: 'Maquinas', description: 'Operar, consertar e construir maquinas e veiculos.' },
+  MEDICINA: { id: 'MEDICINA', label: 'Medicina', description: 'Primeiros socorros, tratamento e diagnostico.' },
   MISTICA: { id: 'MISTICA', label: 'Mistica', description: 'Conhecimento sobrenatural e uso de magia.' },
   PERCEPCAO: { id: 'PERCEPCAO', label: 'Percepcao', description: 'Atencao, sentidos aguçados e leitura do ambiente.' },
   SABER: { id: 'SABER', label: 'Saber', description: 'Historia, ciencias, estrategia e cultura.' },
@@ -164,6 +172,20 @@ export const THREE_DET_TRAITS: Record<ThreeDetTraitId, ThreeDetTrait> = {
     type: 'advantage',
     cost: 1,
     description: 'Reflexos e mobilidade acima do normal.',
+  },
+  ALCANCE: {
+    id: 'ALCANCE',
+    label: 'Alcance',
+    type: 'advantage',
+    cost: 1,
+    description: 'Ataca Longe sem penalidade e Muito Longe com Perda (versao de 1 ponto).',
+  },
+  ANULACAO: {
+    id: 'ANULACAO',
+    label: 'Anulacao',
+    type: 'advantage',
+    cost: 1,
+    description: 'Gasta 3PM para impedir o alvo de usar uma vantagem (R 12 evita).',
   },
   ARTEFATO: {
     id: 'ARTEFATO',
@@ -187,6 +209,13 @@ export const THREE_DET_TRAITS: Record<ThreeDetTraitId, ThreeDetTrait> = {
     cost: 1,
     description: 'Presenca inspiradora ou magnetica.',
   },
+  DEFESA_ESPECIAL: {
+    id: 'DEFESA_ESPECIAL',
+    label: 'Defesa Especial',
+    type: 'advantage',
+    cost: 1,
+    description: 'Tecnica defensiva paga em PM (Esquiva, Reflexao, Robusta ou Tenaz).',
+  },
   FORTE: {
     id: 'FORTE',
     label: 'Forte',
@@ -208,6 +237,14 @@ export const THREE_DET_TRAITS: Record<ThreeDetTraitId, ThreeDetTrait> = {
     cost: 1,
     description: 'Manipula sentidos e aparencias com efeitos ilusorios.',
     prerequisite: (state) => (!state.skillIds.includes('MISTICA') ? 'Exige a pericia Mistica.' : null),
+  },
+  MAESTRIA: {
+    id: 'MAESTRIA',
+    label: 'Maestria',
+    type: 'advantage',
+    cost: 1,
+    description: 'Em uma pericia que voce tem, 1PM da acerto critico com 5 ou 6.',
+    prerequisite: (state) => (state.skillIds.length === 0 ? 'Exige ter ao menos uma pericia.' : null),
   },
   MAGIA: {
     id: 'MAGIA',
@@ -252,6 +289,13 @@ export const THREE_DET_TRAITS: Record<ThreeDetTraitId, ThreeDetTrait> = {
     cost: -1,
     description: 'Comete erros simples com frequencia.',
   },
+  CODIGO: {
+    id: 'CODIGO',
+    label: 'Codigo',
+    type: 'disadvantage',
+    cost: -1,
+    description: 'Codigo de conduta; viola-lo causa Perda em todos os testes ate se redimir.',
+  },
   DIFERENTE: {
     id: 'DIFERENTE',
     label: 'Diferente',
@@ -280,6 +324,13 @@ export const THREE_DET_TRAITS: Record<ThreeDetTraitId, ThreeDetTrait> = {
     cost: -1,
     description: 'Hesita demais em momentos de pressao.',
   },
+  INFAME: {
+    id: 'INFAME',
+    label: 'Infame',
+    type: 'disadvantage',
+    cost: -1,
+    description: 'Conhecido por um mau motivo; Perda em testes sociais com quem o reconhece.',
+  },
   TAPADO: {
     id: 'TAPADO',
     label: 'Tapado',
@@ -289,11 +340,22 @@ export const THREE_DET_TRAITS: Record<ThreeDetTraitId, ThreeDetTrait> = {
   },
 }
 
+/** Pares mutuamente exclusivos (3DeT Victory Demo, descricao de cada desvantagem). */
+export const THREE_DET_EXCLUSIVE_PAIRS: Array<[ThreeDetTraitId, ThreeDetTraitId]> = [
+  ['AGIL', 'ATRAPALHADO'],
+  ['CARISMATICO', 'ANTIPATICO'],
+  ['FORTE', 'FRACOTE'],
+  ['VIGOROSO', 'FRAGIL'],
+  ['RESOLUTO', 'INDECISO'],
+  ['GENIO', 'TAPADO'],
+]
+
 export const DND_CLASSES: Record<DndClassId, DndClassDef> = {
   FIGHTER: {
     id: 'FIGHTER',
     label: 'Fighter',
     hitDie: 10,
+    savingThrows: ['STR', 'CON'],
     primaryAbilities: ['STR', 'DEX'],
     description: 'Especialista em combate marcial, sobrevivendo bem na linha de frente.',
     startingEquipment: ['Chain Mail', 'Martial Weapon', 'Shield', 'Light Crossbow', '20 Bolts', "Dungeoneer's Pack"],
@@ -310,6 +372,7 @@ export const DND_CLASSES: Record<DndClassId, DndClassDef> = {
     id: 'CLERIC',
     label: 'Cleric',
     hitDie: 8,
+    savingThrows: ['WIS', 'CHA'],
     primaryAbilities: ['WIS'],
     description: 'Conjurador divino com suporte, protecao e resiliencia taticos.',
     startingEquipment: ['Scale Mail', 'Shield', 'Mace', 'Light Crossbow', '20 Bolts', "Priest's Pack", 'Holy Symbol'],
@@ -327,6 +390,7 @@ export const DND_CLASSES: Record<DndClassId, DndClassDef> = {
     id: 'ROGUE',
     label: 'Rogue',
     hitDie: 8,
+    savingThrows: ['DEX', 'INT'],
     primaryAbilities: ['DEX'],
     description: 'Especialista em precisao, furtividade e solucoes fora do padrao.',
     startingEquipment: ['Leather Armor', 'Rapier', 'Shortbow', '20 Arrows', "Burglar's Pack", "Thieves' Tools", 'Daggers x2'],
@@ -344,6 +408,7 @@ export const DND_CLASSES: Record<DndClassId, DndClassDef> = {
     id: 'WIZARD',
     label: 'Wizard',
     hitDie: 6,
+    savingThrows: ['INT', 'WIS'],
     primaryAbilities: ['INT'],
     description: 'Conjurador arcano versatil baseado em estudo e preparacao.',
     startingEquipment: ['Quarterstaff', 'Component Pouch', "Scholar's Pack", 'Spellbook'],
@@ -367,6 +432,7 @@ export const DND_RACES: Record<DndRaceId, DndRaceDef> = {
   HILL_DWARF: {
     id: 'HILL_DWARF',
     label: 'Hill Dwarf',
+    hpBonusPerLevel: 1,
     description: 'Robusto e resistente, com afinidade para sabedoria e durabilidade.',
     abilityBonuses: { CON: 2, WIS: 1 },
     traits: ['Darkvision', 'Dwarven Resilience', 'Dwarven Toughness'],
@@ -391,21 +457,25 @@ export const DND_BACKGROUNDS: Record<DndBackgroundId, DndBackgroundDef> = {
   ACOLYTE: {
     id: 'ACOLYTE',
     label: 'Acolyte',
+    skillProficiencies: ['insight', 'religion'],
     description: 'Ligacao religiosa, treinamento doutrinario e acesso a redes de templo.',
   },
   CRIMINAL: {
     id: 'CRIMINAL',
     label: 'Criminal',
+    skillProficiencies: ['deception', 'stealth'],
     description: 'Submundo, codigos de rua e contatos ilegais.',
   },
   SAGE: {
     id: 'SAGE',
     label: 'Sage',
+    skillProficiencies: ['arcana', 'history'],
     description: 'Formacao academica, pesquisa e recuperacao de conhecimento.',
   },
   SOLDIER: {
     id: 'SOLDIER',
     label: 'Soldier',
+    skillProficiencies: ['athletics', 'intimidation'],
     description: 'Disciplina militar, cadeia de comando e experiencia em campanha.',
   },
 }
@@ -501,6 +571,15 @@ export function validateThreeDetBuilder(state: ThreeDetBuilderState): RuleIssue[
     issues.push({ path: 'conflicts', message: 'Uma mesma caracteristica nao pode existir como vantagem e desvantagem ao mesmo tempo.' })
   }
 
+  for (const [advantage, disadvantage] of THREE_DET_EXCLUSIVE_PAIRS) {
+    if (state.advantageIds.includes(advantage) && state.disadvantageIds.includes(disadvantage)) {
+      issues.push({
+        path: `exclusive:${advantage}:${disadvantage}`,
+        message: `${THREE_DET_TRAITS[advantage].label} e ${THREE_DET_TRAITS[disadvantage].label} nao podem ser escolhidos juntos.`,
+      })
+    }
+  }
+
   return issues
 }
 
@@ -545,6 +624,7 @@ export function buildThreeDetCharacterPayload(base: CharacterBaseForm, state: Th
     disadvantagePoints: points.disadvantageCredits,
     maxHp,
     maxMp,
+    maxPa: calcVictoryMaxPa(state.power),
   }
 
   return {
@@ -608,7 +688,7 @@ export function buildDndCharacterPayload(base: CharacterBaseForm, state: DndBuil
   const finalScores = applyDndRaceBonuses(state.abilityScores, race.abilityBonuses)
   const conMod = getAbilityModifier(finalScores.CON)
   const dexMod = getAbilityModifier(finalScores.DEX)
-  const maxHp = Math.max(1, clazz.hitDie + conMod)
+  const maxHp = Math.max(1, clazz.hitDie + conMod + (race.hpBonusPerLevel ?? 0))
   const armorClass = getStartingArmorClass(state.classId, dexMod)
 
   return {
@@ -648,6 +728,8 @@ export function buildDndCharacterPayload(base: CharacterBaseForm, state: DndBuil
       armorClass,
       maxHp,
       startingEquipment: [...clazz.startingEquipment],
+      savingThrowProficiencies: [...clazz.savingThrows],
+      skillProficiencies: [...background.skillProficiencies],
     },
     campaignId: base.campaignId,
     isTemplate: false,

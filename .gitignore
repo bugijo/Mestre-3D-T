@@ -38,3 +38,8 @@ coverage
 .mission/supervisor.lock
 __pycache__/
 *.pyc
+.claude-backup/
+
+# Acervo pessoal de regras (livros comerciais, 1,5 GB): nunca versionar
+reference/regras/*.zip
+reference/regras/*.pdf
