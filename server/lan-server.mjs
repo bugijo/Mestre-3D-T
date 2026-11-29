@@ -515,10 +515,11 @@ function setSecurityHeaders(response) {
   response.setHeader(
     'Content-Security-Policy',
     `default-src ${self}; ` +
-    `script-src ${self} 'wasm-unsafe-eval'; ` +
+    // Fora de produção o Vite precisa do preâmbulo inline do React e do WebSocket de HMR.
+    `script-src ${self} 'wasm-unsafe-eval'${production ? '' : " 'unsafe-inline'"}; ` +
     `style-src ${self} 'unsafe-inline'; ` +
     `img-src ${self} data: blob:; ` +
-    `connect-src ${self} wss: https:; ` +
+    `connect-src ${self} wss: https:${production ? '' : ' ws:'}; ` +
     `font-src ${self}; ` +
     `frame-ancestors ${self}; ` +
     `base-uri ${self}; ` +
