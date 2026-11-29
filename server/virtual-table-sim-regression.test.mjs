@@ -21,6 +21,10 @@ describe('virtual-table simulator regressions', () => {
     expect(player4Source).toContain("m.type === 'player:status' && m.participant.status === 'approved', 30000")
   })
 
+  it('waits for the final session broadcast beyond the full simulation runtime', () => {
+    expect(player4Source).toContain("m.type === 'session:ended', 60000")
+  })
+
   it('logs numeric retry attempts in every simulator', () => {
     for (const source of playerSources) {
       expect(source).toContain('tentativa ${attempts}/${MAX_CONNECT_ATTEMPTS}')

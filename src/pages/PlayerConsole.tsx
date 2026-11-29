@@ -10,6 +10,7 @@ import { SessionChat } from '@/components/game/SessionChat'
 import { TableEventFeed } from '@/components/game/TableEventFeed'
 import { PageHero } from '@/components/ui/PageHero'
 import { cn } from '@/lib/cn'
+import { getRulesetIdForCampaign } from '@/lib/campaignSystems'
 
 const EQUIPMENT_TYPES: EquipmentType[] = ['WEAPON', 'ARMOR', 'SHIELD', 'ACCESSORY', 'CONSUMABLE']
 const CONDITION_TYPES: ConditionType[] = ['BURNING', 'POISONED', 'STUNNED', 'BLESSED', 'CURSED', 'CUSTOM']
@@ -226,7 +227,7 @@ export function PlayerConsole({ readonly = true }: PlayerConsoleProps) {
         </div>
 
         <div className="space-y-4">
-          <DiceRoller />
+            <DiceRoller rulesetId={character.rulesetId ?? activeCampaign.rulesetId ?? getRulesetIdForCampaign(activeCampaign.system)} />
           <TableEventFeed sessionKey={session.activeCampaignId || 'global'} defaultAuthor={character.name} role="player" />
         </div>
       </section>

@@ -1,9 +1,7 @@
 import { startVitest } from 'vitest/node'
+import { parseVitestArgs } from './vitest-args.mjs'
 
-const filters = process.argv.slice(2).filter((argument) => !argument.startsWith('--'))
-const coverage = process.argv.includes('--coverage')
-const options = { run: true }
-if (coverage) options.coverage = { enabled: true }
+const { filters, options } = parseVitestArgs(process.argv.slice(2))
 const context = await startVitest('test', filters, options)
 
 if (!context) process.exitCode = 1

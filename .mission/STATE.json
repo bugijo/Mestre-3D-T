@@ -1,9 +1,14 @@
 {
   "attempt": 1,
   "current_task": null,
-  "last_event": "blocked-tasks",
+  "cycles": 60,
+  "last_activity_at": 1792023058.5688138,
+  "last_completed": "cycle51-validate-and-regenerate-round2-plan-v1",
+  "last_event": "no eligible task",
+  "last_useful_at": 1792023058.5688138,
   "no_progress": 0,
-  "schema_version": 1,
-  "status": "blocked",
-  "updated_at": 1791942347.6398363
+  "schema_version": 2,
+  "status": "failed",
+  "updated_at": 1794490399.9242601,
+  "worker": null
 }

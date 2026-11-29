@@ -20,7 +20,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { cn } from '@/lib/cn'
 import type { Arc, Character, Mood, RollTrigger, Scene } from '@/domain/models'
 import { createId } from '@/lib/id'
-import { isDndCampaignSystem } from '@/lib/campaignSystems'
+import { getCampaignSceneTemplate } from '@/lib/campaignSceneTemplate'
 
 const MOODS: Mood[] = ['neutral', 'calm', 'tense', 'epic', 'mysterious']
 const DEFAULT_TRIGGER = {
@@ -113,21 +113,7 @@ export function CampaignDetails() {
   }
 
   const handleCreateScene = (arcId: string) => {
-    const template = isDndCampaignSystem(campaign.system)
-      ? {
-          name: 'Nova Cena 5e',
-          description: 'Encontro com gancho claro, espaço para exploração e resolução em grupo.',
-          objective: 'Investigar o local, obter pistas e decidir a próxima ação.',
-          mood: 'mysterious' as const,
-          opening: 'As tochas tremulam quando uma nova presença entra no cenário.',
-        }
-      : {
-          name: 'Nova Cena 3D&T',
-          description: 'Cena dinâmica com conflito direto, pistas visuais e espaço para improviso.',
-          objective: 'Superar o obstáculo e avançar a narrativa com estilo.',
-          mood: 'epic' as const,
-          opening: 'Um clarão corta o horizonte e todos percebem que a ação começou.',
-        }
+    const template = getCampaignSceneTemplate(campaign.system)
     const scene = createScene(campaign.id, arcId, template)
     setExpandedArcs((current) => ({ ...current, [arcId]: true }))
     setSelectedSceneId(scene.id)
@@ -450,6 +436,17 @@ function SceneEditor({
     onSave(patch)
   }
 
+  const toggleSceneCharacter = (characterId: string, kind: 'npc' | 'enemy', enabled: boolean) => {
+    const field = kind === 'npc' ? 'npcIds' : 'enemyIds'
+    setDraft((current) => ({
+      ...current,
+      [field]: enabled
+        ? Array.from(new Set([...current[field], characterId]))
+        : current[field].filter((id) => id !== characterId),
+    }))
+    onLinkCharacter(characterId, kind, enabled)
+  }
+
   const addHook = () => {
     const value = hookInput.trim()
     if (!value || draft.hooks.includes(value)) return
@@ -693,13 +690,13 @@ function SceneEditor({
           characters={npcs}
           label="NPCs e aliados"
           linkedIds={draft.npcIds}
-          onToggle={(characterId, enabled) => onLinkCharacter(characterId, 'npc', enabled)}
+          onToggle={(characterId, enabled) => toggleSceneCharacter(characterId, 'npc', enabled)}
         />
         <CharacterLinkCard
           characters={enemies}
           label="Inimigos e chefes"
           linkedIds={draft.enemyIds}
-          onToggle={(characterId, enabled) => onLinkCharacter(characterId, 'enemy', enabled)}
+          onToggle={(characterId, enabled) => toggleSceneCharacter(characterId, 'enemy', enabled)}
         />
       </section>
 

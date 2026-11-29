@@ -106,6 +106,9 @@ class MissionStore:
 
     def commit(self, state, backlog, event=None):
         """Write-ahead transaction repairs both projections after a crash."""
+        from .machine import normalize
+        for task in backlog.get('tasks', []):
+            normalize(task)
         state['schema_version'] = backlog['schema_version'] = 2
         state['updated_at'] = time.time()
         transaction = {'state': state, 'backlog': backlog, 'event': event}
@@ -131,7 +134,11 @@ class MissionStore:
     def recover(self):
         pending = self.root / 'transaction.json'
         if pending.exists():
-            self._publish(json.loads(pending.read_text()))
+            transaction = json.loads(pending.read_text())
+            from .machine import normalize
+            for task in transaction.get('backlog', {}).get('tasks', []):
+                normalize(task)
+            self._publish(transaction)
         try:
             state, backlog = self.load_state(), self._backlog()
             if not isinstance(state, dict) or not isinstance(backlog.get('tasks'), list):
@@ -171,14 +178,22 @@ class MissionStore:
                 f"Bloqueios obrigatórios: {', '.join(t['id'] + ' (' + t['status'] + ')' for t in blockers) or 'nenhum'}",
                 f"Worker PID: {worker.get('pid', 'nenhum')}; run: {worker.get('run_id', 'nenhum')}",
                 'Processo ativo não comprova aprovação. Critérios originais dos playtests preservados.', '',
-                '## Playtests — evidência aprovada', '',
-                '| Sistema | Rodada | Tarefa aprovada | Evidência |', '|---|---:|---|---|']
+                '## Rodadas de campanha aprovadas', '',
+                '| Sistema | Rodada | Avaliação aprovada | Evidência |', '|---|---:|---|---|']
         campaign_rows = []
         for task in completed:
-            if task.get('system') and task.get('round'):
+            if task.get('system') and task.get('round') and task.get('evaluation_approved') is True:
                 evidence = ', '.join(task.get('required_evidence', [])) or 'sem caminho declarado'
                 campaign_rows.append(f"| {task['system']} | {task['round']} | {task['id']} | {evidence} |")
         text.extend(campaign_rows or ['| — | — | Nenhuma rodada aprovada ainda | — |'])
+        text.extend(['', '## Interações de playtest verificadas (não são avaliações de qualidade)', '',
+                     '| Sistema | Rodada | Tarefa | Evidência |', '|---|---:|---|---|'])
+        interaction_rows = []
+        for task in completed:
+            if task.get('interaction_evidence_only') and task.get('system') and task.get('round'):
+                evidence = ', '.join(task.get('required_evidence', [])) or 'sem caminho declarado'
+                interaction_rows.append(f"| {task['system']} | {task['round']} | {task['id']} | {evidence} |")
+        text.extend(interaction_rows or ['| — | — | Nenhuma interação validada ainda | — |'])
         text.extend(['', '## Backlog detalhado', '',
                 '| Tarefa | Estado | Tentativas | Próxima ação |', '|---|---|---|---|']
         )

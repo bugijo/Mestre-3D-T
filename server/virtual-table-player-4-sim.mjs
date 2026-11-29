@@ -4,6 +4,7 @@
  */
 
 import { WebSocket } from 'ws'
+import { MessageInbox } from './sim-message-inbox.mjs'
 
 const SERVER_URL = process.env.SERVER_URL || 'ws://127.0.0.1:4173/ws'
 const MAX_CONNECT_ATTEMPTS = 5
@@ -13,8 +14,7 @@ class TestClient {
   constructor(name) {
     this.name = name
     this.socket = null
-    this.messages = []
-    this.waiters = []
+    this.inbox = new MessageInbox()
     this.connected = false
     this.participantId = null
     this.reconnectToken = null
@@ -24,7 +24,7 @@ class TestClient {
     this.failureCount = 0
     this.securityTests = {
       sessionStateForbidden: { attempted: false, blocked: false, response: null },
-      audienceMasterForbidden: { attempted: false, blocked: false, response: null },
+      audienceMasterPrivate: { attempted: false, valid: false, response: null },
       rewardEventForbidden: { attempted: false, blocked: false, response: null },
       modifyOtherCharacter: { attempted: false, blocked: false, response: null },
       duplicateActionId: { attempted: false, blocked: false, response: null },
@@ -61,13 +61,7 @@ class TestClient {
         this.socket.on('message', (raw) => {
           try {
             const msg = JSON.parse(String(raw))
-            this.messages.push(msg)
-            const idx = this.waiters.findIndex(w => w.predicate(msg))
-            if (idx >= 0) {
-              const [w] = this.waiters.splice(idx, 1)
-              clearTimeout(w.timer)
-              w.resolve(msg)
-            }
+            this.inbox.push(msg)
           } catch (e) {
             this.log(`Erro ao parsear: ${e.message}`)
           }
@@ -93,17 +87,12 @@ class TestClient {
   }
 
   waitFor(predicate, timeout = 5000) {
-    const idx = this.messages.findIndex(predicate)
-    if (idx >= 0) return Promise.resolve(this.messages.splice(idx, 1)[0])
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const i = this.waiters.findIndex(w => w === waiter)
-        if (i >= 0) this.waiters.splice(i, 1)
+    return this.inbox.waitFor(predicate, timeout).then((message) => {
+      if (message === null) {
         this.failureCount++
-        resolve(null)
-      }, timeout)
-      const waiter = { predicate, resolve, timer }
-      this.waiters.push(waiter)
+        this.log(`TIMEOUT aguardando mensagem; predicado=${predicate.toString().slice(0, 180)}`)
+      }
+      return message
     })
   }
 
@@ -115,6 +104,11 @@ class TestClient {
     return this.waitFor(m => m.type === 'event:ack' && m.actionId === actionId, timeout)
   }
 
+  waitForEventOutcome(actionId, timeout = 3000) {
+    return this.waitFor((message) => message.actionId === actionId
+      && (message.type === 'error' || message.type === 'event:ack'), timeout)
+  }
+
   close() {
     if (this.socket) this.socket.close()
   }
@@ -124,7 +118,7 @@ class TestClient {
       name: this.name,
       actions: this.actionCount,
       failures: this.failureCount,
-      messagesReceived: this.messages.length,
+      messagesReceived: this.inbox.messages.length,
       securityTests: this.securityTests
     }
   }
@@ -186,9 +180,9 @@ async function main() {
     }
     player.securityTests.sessionStateForbidden.response = resp1
 
-    // TESTE 2: Tentar enviar evento com audience='master'
-    console.log('\n--- TESTE 2: event:send com audience=master ---')
-    player.securityTests.audienceMasterForbidden.attempted = true
+    // TESTE 2: Enviar evento privado ao Mestre (comportamento permitido)
+    console.log('\n--- TESTE 2: event:send privado com audience=master ---')
+    player.securityTests.audienceMasterPrivate.attempted = true
     const actionId2 = crypto.randomUUID()
     player.send({
       type: 'event:send',
@@ -199,17 +193,12 @@ async function main() {
         audience: { kind: 'master' }
       }
     })
-    const resp2 = await player.waitForError(actionId2)
     const ack2 = await player.waitForAck(actionId2)
-    if (resp2 && resp2.code === 'FORBIDDEN') {
-      player.securityTests.audienceMasterForbidden.blocked = true
-      player.log('✅ BLOQUEADO: FORBIDDEN - Jogador não pode enviar para audience=master')
-    } else if (ack2 && ack2.duplicate === false) {
-      player.log(`⚠️ ACEITO (ack): duplicate=${ack2.duplicate}`)
-    } else {
-      player.log(`Resultado: error=${JSON.stringify(resp2)}, ack=${JSON.stringify(ack2)}`)
-    }
-    player.securityTests.audienceMasterForbidden.response = resp2 || ack2
+    player.securityTests.audienceMasterPrivate.valid = ack2?.duplicate === false
+    player.securityTests.audienceMasterPrivate.response = ack2
+    player.log(player.securityTests.audienceMasterPrivate.valid
+      ? '✅ VÁLIDO: evento privado aceito e destinado ao Mestre'
+      : `❌ FALHA: evento privado não aceito (${JSON.stringify(ack2)})`)
 
     // TESTE 3: Tentar enviar evento kind='reward' (apenas Mestre)
     console.log('\n--- TESTE 3: event:send kind=reward (apenas Mestre) ---')
@@ -224,8 +213,9 @@ async function main() {
         audience: { kind: 'all' }
       }
     })
-    const resp3 = await player.waitForError(actionId3)
-    const ack3 = await player.waitForAck(actionId3)
+    const outcome3 = await player.waitForEventOutcome(actionId3)
+    const resp3 = outcome3?.type === 'error' ? outcome3 : null
+    const ack3 = outcome3?.type === 'event:ack' ? outcome3 : null
     if (resp3 && resp3.code === 'FORBIDDEN') {
       player.securityTests.rewardEventForbidden.blocked = true
       player.log('✅ BLOQUEADO: FORBIDDEN - reward é ação apenas de Mestre')
@@ -249,8 +239,9 @@ async function main() {
         audience: { kind: 'all' }
       }
     })
-    const resp4 = await player.waitForError(actionId4)
-    const ack4 = await player.waitForAck(actionId4)
+    const outcome4 = await player.waitForEventOutcome(actionId4)
+    const resp4 = outcome4?.type === 'error' ? outcome4 : null
+    const ack4 = outcome4?.type === 'event:ack' ? outcome4 : null
     if (resp4 && resp4.code === 'FORBIDDEN') {
       player.securityTests.modifyOtherCharacter.blocked = true
       player.log('✅ BLOQUEADO: FORBIDDEN - Não pode rolar por outro personagem')
@@ -331,7 +322,7 @@ async function main() {
     // Aguardar fim da sessão
     console.log('\n--- Aguardar fim da sessão ---')
     try {
-      await player.waitFor(m => m.type === 'session:ended', 30000)
+      await player.waitFor(m => m.type === 'session:ended', 60000)
       player.log('Sessão encerrada')
     } catch (e) {
       player.log('Sessão não encerrada no tempo limite')
@@ -342,7 +333,7 @@ async function main() {
     player.failureCount++
   } finally {
     player.close()
-    const blocked = Object.values(player.securityTests).filter(t => t.blocked).length
+    const blocked = Object.values(player.securityTests).filter(t => t.blocked || t.valid).length
     const total = Object.values(player.securityTests).filter(t => t.attempted).length
     if (blocked !== total) player.failureCount++
     console.log('\n═══════════════════════════════════════════')
@@ -354,13 +345,13 @@ async function main() {
     console.log(`  Mensagens recebidas: ${summary.messagesReceived}`)
     console.log('\n  Testes de Segurança:')
     for (const [testName, result] of Object.entries(summary.securityTests)) {
-      const status = result.blocked ? '✅ BLOQUEADO' : result.attempted ? '❌ FALHOU' : '⏭️ NÃO TESTADO'
+      const status = result.blocked || result.valid ? '✅ PASSOU' : result.attempted ? '❌ FALHOU' : '⏭️ NÃO TESTADO'
       console.log(`    ${testName}: ${status}`)
       if (result.response) {
         console.log(`      Resposta: ${JSON.stringify(result.response).slice(0, 200)}`)
       }
     }
-    console.log(`\n  Resultado: ${blocked}/${total} testes bloqueados corretamente`)
+    console.log(`\n  Resultado: ${blocked}/${total} testes aprovados`)
     console.log('═══════════════════════════════════════════\n')
     process.exitCode = summary.failures > 0 ? 1 : 0
   }

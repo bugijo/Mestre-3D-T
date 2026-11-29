@@ -43,3 +43,6 @@ __pycache__/
 # Acervo pessoal de regras (livros comerciais, 1,5 GB): nunca versionar
 reference/regras/*.zip
 reference/regras/*.pdf
+# Backups de repos antigos do GitHub (DK contém token antigo): nunca versionar
+reference/arquivo-legado/github/
+reference/arquivo-legado/*.tar.gz

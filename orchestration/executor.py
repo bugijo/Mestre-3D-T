@@ -47,9 +47,9 @@ def codex_command(task, config, root):
         raise ValueError('Architect requires explicit exceptional_diagnosis')
     if not profile or not profile.get('model') or not profile.get('reasoning'):
         raise ValueError('Model and reasoning must be explicit')
-    command = ['/usr/local/bin/codex', 'exec', '--ignore-user-config', '--ephemeral', '--json',
+    command = ['/usr/local/bin/codex', '--ask-for-approval', 'never', 'exec',
+               '--ignore-user-config', '--ephemeral', '--json',
                '-m', profile['model'], '-c', f'model_reasoning_effort="{profile["reasoning"]}"',
-               '-c', 'approval_policy="never"',
                '-C', str(root), '-s', task.get('sandbox', 'workspace-write')]
     command.append(task['prompt'])
     return command, {'role': role, **profile}
@@ -86,6 +86,8 @@ class Executor:
         env = {k: v for k, v in os.environ.items()
                if not any(fragment in k.upper() for fragment in secret_fragments)}
         env['PYTHONUNBUFFERED'] = '1'
+        if task.get('round') in (1, 2):
+            env['PLAYTEST_ROUND'] = str(task['round'])
         with log_path.open('wb', buffering=0) as log:
             proc = subprocess.Popen(command, cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)

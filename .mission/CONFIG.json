@@ -9,9 +9,9 @@
   "external_api_spend_allowed": false,
   "public_deploy_allowed": false,
   "models": {
-    "architect": {"model": "gpt-6-astra", "reasoning": "high", "exceptional_only": true},
-    "development": {"model": "gpt-6-luna", "reasoning": "medium"},
-    "qa": {"model": "gpt-6-luna", "reasoning": "low"},
-    "narrative": {"provider": "local-or-free", "model": "none", "reasoning": "none", "codex_fallback": "gpt-6-luna", "requires_explicit_task_role": true}
+    "architect": {"model": "gpt-5.6-luna", "reasoning": "high", "exceptional_only": true},
+    "development": {"model": "gpt-5.6-luna", "reasoning": "medium"},
+    "qa": {"model": "gpt-5.6-luna", "reasoning": "low"},
+    "narrative": {"provider": "local-or-free", "model": "none", "reasoning": "none", "codex_fallback": "gpt-5.6-luna", "requires_explicit_task_role": true}
   }
 }

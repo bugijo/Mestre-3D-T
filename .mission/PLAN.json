@@ -13,7 +13,40 @@
     {"id":"rulesets", "systems":["dnd5e","3det-victory","ordem-compatible"], "objective":"Verify registered rules, character creation, campaign flow, combat and deterministic tests for each system."},
     {"id":"agents", "count":6, "objective":"Create one master and five independent synthetic player profiles with distinct sessions and skills."},
     {"id":"playtests", "rounds_per_system":2, "objective":"Run browser-isolated campaigns; collect per-agent/per-category scores and issue evidence."},
+    {"id":"round2-and-evaluations", "systems":["dnd5e","3det-victory","ordem-compatible"], "round":2, "objective":"Run one complete local UI campaign per system for round 2, then evaluate each of the six system/round campaigns only from explicit per-agent observations; missing observations remain blocked."},
     {"id":"repair", "objective":"Convert observed defects into bounded engineering tasks, fix, rerun regression and repeat playtest."}
   ],
   "rule": "A phase advances only from deterministic evidence on disk; never lower acceptance thresholds."
+  ,"evaluation_contract": {
+    "status": "not_approved_until_explicit_observations",
+    "categories": ["rules", "clarity", "engagement", "fairness", "continuity"],
+    "required_agents": ["master", "player-1", "player-2", "player-3", "player-4", "player-5"],
+    "requires_per_agent_category_provenance": true,
+    "requires_non_empty_rationale_and_verifiable_references": true,
+    "interaction_events_are_not_evaluations": true,
+    "score_generation": false,
+    "preserved_threshold": 9,
+    "preserved_consecutive_rounds": 2,
+    "next_manifest": ".mission/plans/cycle51-round2-evaluation-v2.json",
+    "execution_order": [
+      "collect-explicit-round1-evaluations-for-dnd5e-3det-victory-ordem-compatible",
+      "run-independent-round2-ui-campaigns-for-dnd5e-3det-victory-ordem-compatible",
+      "evaluate-round2-campaigns-only-from-explicit-six-agent-responses",
+      "reconcile-and-select-after-reload-before-import"
+    ],
+    "execution_criteria": {
+      "manifest_generator": "cycle51-validate-and-regenerate-round2-plan-v1",
+      "minimum_new_tasks": 9,
+      "max_attempts": 1,
+      "retry_safe": false,
+      "no_failed_terminal_dependencies": true,
+      "immediate_selection_required_after_reload": true,
+      "missing_explicit_responses": "blocked_not_approved_no_scorecard",
+      "campaign_ui_is_interaction_evidence_not_quality_approval": true,
+      "preserve_round1_evidence": true,
+      "jev": false,
+      "paid_api_or_deploy": false,
+      "real_user_data": false
+    }
+  }
 }

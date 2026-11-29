@@ -131,13 +131,36 @@ try {
   playerB.send({ type: 'event:send', actionId: 'player-reward-attempt', event: { kind: 'reward', payload: { xp: 100 }, audience: { kind: 'all' } } })
   const forbiddenAck = await playerB.next((msg) => msg.type === 'error' && msg.code === 'FORBIDDEN', 2000)
   assert(forbiddenAck, 'Jogador deveria ser bloqueado ao enviar evento master-only.')
+  assert(forbiddenAck.actionId === 'player-reward-attempt', 'Erro FORBIDDEN precisa correlacionar o actionId do jogador.')
   console.log('  Autorização: jogador bloqueado ao usar evento master-only.')
 
   // Player B tries to send an event about Player A's character
   playerB.send({ type: 'event:send', actionId: 'player-b-other-char', event: { kind: 'dice', payload: { characterId: 'char-a', expression: '1d20', total: 15 }, audience: { kind: 'all' } } })
   const forbiddenChar = await playerB.next((msg) => msg.type === 'error' && msg.code === 'FORBIDDEN', 2000)
   assert(forbiddenChar, 'Jogador deveria ser bloqueado ao modificar personagem alheio.')
+  assert(forbiddenChar.actionId === 'player-b-other-char', 'Erro de personagem alheio precisa correlacionar o actionId.')
   console.log('  Autorização: jogador bloqueado ao referenciar personagem de outro.')
+
+  // Player-to-master events are intentionally private, not forbidden.
+  playerB.send({ type: 'event:send', actionId: 'player-private-note', event: {
+    kind: 'message', payload: { text: 'Nota privada do jogador B' }, audience: { kind: 'master' },
+  } })
+  const privateNote = await master.next((msg) => msg.type === 'event:new' && msg.event.actionId === 'player-private-note')
+  assert(privateNote.event.actor.characterId === 'char-b', 'Nota privada perdeu a identidade do personagem.')
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert(!playerA.queue.some((msg) => msg.type === 'event:new' && msg.event?.actionId === 'player-private-note'),
+    'Evento privado do jogador vazou para outro jogador.')
+  console.log('  Privacidade: evento audience=master chega ao Mestre sem vazar para outro jogador.')
+
+  for (const [actionId, message] of [
+    ['player-state-forbidden', { type: 'session:state', projection: { malicious: true } }],
+    ['player-approve-forbidden', { type: 'participant:approve', participantId: participantA.id, approved: true }],
+    ['player-stage-forbidden', { type: 'stage:present', stage: { id: 'forbidden', title: 'No' } }],
+  ]) {
+    playerB.send({ ...message, actionId })
+    const denied = await playerB.next((msg) => msg.type === 'error' && msg.actionId === actionId && msg.code === 'FORBIDDEN')
+    assert(denied, `${message.type} deve responder FORBIDDEN com o actionId correlacionado.`)
+  }
 
   // Test that actionId dedup works after reconnection
   playerB.send({ type: 'event:send', actionId: 'dedup-after-reconnect', event: { kind: 'dice', payload: { total: 10 }, audience: { kind: 'all' } } })

@@ -158,6 +158,11 @@ function send(ws, message) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
 }
 
+function forbidden(ws, request, message) {
+  const actionId = safeText(request?.actionId, 100)
+  send(ws, { type: 'error', code: 'FORBIDDEN', ...(actionId ? { actionId } : {}), message })
+}
+
 function safeText(value, max = 500) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, max) : ''
 }
@@ -376,7 +381,7 @@ async function handleMessage(ws, message) {
 
   if (message.type === 'participant:approve') {
     if (!isMaster) {
-      send(ws, { type: 'error', code: 'FORBIDDEN', message: 'Apenas o Mestre pode aprovar participantes.' })
+      forbidden(ws, message, 'Apenas o Mestre pode aprovar participantes.')
       return
     }
     const target = session.participants.get(safeText(message.participantId, 100))
@@ -398,7 +403,7 @@ async function handleMessage(ws, message) {
 
   if (message.type === 'session:state') {
     if (!isMaster) {
-      send(ws, { type: 'error', code: 'FORBIDDEN', message: 'Apenas o Mestre pode alterar o estado da sessão.' })
+      forbidden(ws, message, 'Apenas o Mestre pode alterar o estado da sessão.')
       return
     }
     session.projection = message.projection || null
@@ -411,7 +416,7 @@ async function handleMessage(ws, message) {
 
   if (message.type === 'stage:present') {
     if (!isMaster) {
-      send(ws, { type: 'error', code: 'FORBIDDEN', message: 'Apenas o Mestre pode apresentar conteúdo no Palco.' })
+      forbidden(ws, message, 'Apenas o Mestre pode apresentar conteúdo no Palco.')
       return
     }
     session.stage = {
@@ -438,7 +443,7 @@ async function handleMessage(ws, message) {
     session.actionIds.add(actionId)
     // Validate authorization for non-master
     if (!isMaster && !validatePlayerEvent(message.event, participant)) {
-      send(ws, { type: 'error', code: 'FORBIDDEN', message: 'Ação não permitida para jogadores.' })
+      forbidden(ws, message, 'Ação não permitida para jogadores.')
       return
     }
     const event = {
@@ -466,7 +471,7 @@ async function handleMessage(ws, message) {
 
   if (message.type === 'session:end') {
     if (!isMaster) {
-      send(ws, { type: 'error', code: 'FORBIDDEN', message: 'Apenas o Mestre pode encerrar a sessão.' })
+      forbidden(ws, message, 'Apenas o Mestre pode encerrar a sessão.')
       return
     }
     session.status = 'ended'

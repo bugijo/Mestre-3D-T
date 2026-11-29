@@ -58,9 +58,82 @@ class Supervisor:
             raise ValueError(f"Invalid mission transition: {current} -> {state['status']}")
         self.store.commit(state, backlog, event)
 
+    def _persist_execution_plan(self, task, state, backlog, verdict):
+        """Atomically complete the planner with its manifest, then prove reload selection."""
+        contract = task.get('acceptance', {}).get('execution_plan')
+        if not contract:
+            return state, backlog, None
+        plan_path = self.root / contract['path']
+        plan = json.loads(plan_path.read_text())
+        additions = deepcopy(plan['tasks'])
+        existing_ids = {item['id'] for item in backlog['tasks']}
+        if any(item['id'] in existing_ids for item in additions):
+            raise ValueError('execution plan contains task IDs already present in the backlog')
+        merged = deepcopy(backlog)
+        merged['tasks'].extend(additions)
+        committed_state = deepcopy(state)
+        completed_planner = next(item for item in merged['tasks'] if item['id'] == task['id'])
+        self._finish(completed_planner, verdict, committed_state)
+        committed_state.update(status='recovering', current_task=None, worker=None,
+                               last_event='execution plan persisted and selected')
+        reconcile(merged['tasks'], time.time(), self.config.get('max_generated_tasks', 24))
+        planned_ids = {item['id'] for item in additions}
+        candidate = select(merged['tasks'])
+        if not candidate or candidate['id'] not in planned_ids:
+            raise ValueError('execution plan has no executable task after dependency reconciliation')
+
+        # The worker's direct edits to BACKLOG.json are intentionally not trusted.
+        # Planner completion and imported tasks share one write-ahead transaction.
+        self._commit(committed_state, merged, {'type':'execution_plan_persisted',
+                                     'task_id':task['id'], 'planned_task_ids':sorted(planned_ids)})
+        state, persisted = self.store.recover()
+        reconcile(persisted['tasks'], time.time(), self.config.get('max_generated_tasks', 24))
+        selected = select(persisted['tasks'])
+        persisted_planner = next(item for item in persisted['tasks'] if item['id'] == task['id'])
+        if (persisted_planner['status'] != 'completed' or not selected or
+                selected['id'] not in planned_ids):
+            raise ValueError('reloaded backlog does not select a task from the accepted execution plan')
+        return state, persisted, selected['id']
+
+    def _recover_orphaned_execution_plans(self, state, backlog):
+        """Salvage a validated plan left by a supervisor predating plan transactions."""
+        for planner in backlog['tasks']:
+            contract = planner.get('acceptance', {}).get('execution_plan')
+            result = planner.get('result') or {}
+            if planner.get('status') != 'completed' or not result.get('approved') or not contract:
+                continue
+            try:
+                plan = json.loads((self.root / contract['path']).read_text())
+                additions = plan['tasks']
+                planned_ids = {item['id'] for item in additions}
+                existing_ids = {item['id'] for item in backlog['tasks']}
+                if planned_ids.issubset(existing_ids):
+                    continue  # Idempotent after a completed import.
+                if planned_ids.intersection(existing_ids):
+                    raise ValueError('partially imported plan has conflicting task IDs')
+                verified = self.validator.validate(result, planner, self.root,
+                                                   backlog=backlog['tasks'])
+                if not verified.get('approved'):
+                    raise ValueError(f"legacy plan failed current acceptance: {verified['reason']}")
+                merged = deepcopy(backlog)
+                merged['tasks'].extend(deepcopy(additions))
+                reconcile(merged['tasks'], time.time(), self.config.get('max_generated_tasks', 24))
+                selected = select(merged['tasks'])
+                if not selected or selected['id'] not in planned_ids:
+                    raise ValueError('legacy plan has no selectable task after dependency resolution')
+                self._commit(state, merged, {'type':'execution_plan_recovered',
+                    'task_id':planner['id'], 'planned_task_ids':sorted(planned_ids)})
+                return self.store.recover()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                receipt = self.store.evidence / f"{planner['id']}-orphan-plan-recovery.json"
+                self.store._atomic_write(receipt, {'task_id':planner['id'], 'approved':False,
+                    'reason':str(error), 'at':time.time()})
+        return state, backlog
+
     def run_once(self):
         with self.store.lock():
             state, backlog = self.store.recover()
+            state, backlog = self._recover_orphaned_execution_plans(state, backlog)
             before_state = deepcopy(state)
             before_backlog = json.dumps(backlog, sort_keys=True)
             state['status'] = 'recovering'
@@ -114,7 +187,11 @@ class Supervisor:
                 receipt = self.store.evidence / f"{task.get('run_id', 'missing')}.validated.json"
                 if receipt.exists():
                     verdict = json.loads(receipt.read_text())
-                    self._finish(task, verdict, state)
+                    if verdict.get('approved') and task.get('acceptance', {}).get('execution_plan'):
+                        state, backlog, _ = self._persist_execution_plan(task, state, backlog, verdict)
+                        tasks = backlog['tasks']
+                    else:
+                        self._finish(task, verdict, state)
                     self._approve_revalidated_parent(tasks, task, verdict, state)
                 else:
                     self._finish(task, {'approved': False, 'reason': 'worker disappeared or stalled; completion unknown',
@@ -164,12 +241,26 @@ class Supervisor:
                                                 'run_id': task['run_id'] + f'-check-{index}'})
                         checked = self.executor.run(check_task, notify, self.worker_timeout)
                         result['checks'].append({**checked, **self.validator.validate(checked, check_task, self.root)})
-                verdict = {**result, **self.validator.validate(result, task, self.root)}
+                verdict = {**result, **self.validator.validate(result, task, self.root, backlog=backlog['tasks'])}
                 verdict['tests_passed'] += sum(c.get('tests_passed', 0) for c in result['checks'])
             except Exception as error:
                 verdict = {'approved': False, 'reason': f'{type(error).__name__}: {error}'}
+            plan_committed = False
+            if verdict.get('approved') and task.get('acceptance', {}).get('execution_plan'):
+                try:
+                    state, backlog, selected_id = self._persist_execution_plan(task, state, backlog, verdict)
+                    tasks = backlog['tasks']
+                    task = next(item for item in tasks if item['id'] == task['id'])
+                    verdict['persisted_plan_task_ids'] = sorted(
+                        item['id'] for item in json.loads((self.root / task['acceptance']['execution_plan']['path']).read_text())['tasks'])
+                    verdict['next_task_after_reload'] = selected_id
+                    plan_committed = True
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    verdict = {**verdict, 'approved':False,
+                               'reason':f"execution plan persistence/selection failed: {error}"}
             self.store._atomic_write(self.store.evidence / f"{task['run_id']}.validated.json", verdict)
-            self._finish(task, verdict, state)
+            if not plan_committed:
+                self._finish(task, verdict, state)
             self._approve_revalidated_parent(backlog['tasks'], task, verdict, state)
             reconcile(tasks, time.time(), self.config.get('max_generated_tasks', 24))
             state.update(status='recovering', current_task=None, worker=None, last_event=verdict['reason'])
